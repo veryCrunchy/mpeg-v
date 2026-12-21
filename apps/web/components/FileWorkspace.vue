@@ -364,7 +364,9 @@ onBeforeUnmount(() => {
   <div class="file-workspace">
     <div class="workspace-heading">
       <div>
-        <NuxtLink v-if="embedded" to="/" class="brand">MPEG-V.</NuxtLink>
+        <NuxtLink v-if="embedded" to="/" class="brand" aria-label="MPEG-V home"
+          ><img src="/logo.svg" width="108" height="30" alt=""
+        /></NuxtLink>
         <h1>Your file toolbox.</h1>
         <p>Convert on your device. Download when you're ready.</p>
       </div>

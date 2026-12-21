@@ -12,11 +12,8 @@ const installUrl = computed(
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header shell">
     <NuxtLink to="/" class="brand" aria-label="MPEG-V home"
-      ><img src="/mark.svg" width="34" height="34" alt="" />MPEG-V<span
-        class="brand-dot"
-        >.</span
-      ></NuxtLink
-    >
+      ><img src="/logo.svg" width="144" height="40" alt=""
+    /></NuxtLink>
     <nav aria-label="Main navigation">
       <NuxtLink to="/#tools">Tools</NuxtLink
       ><NuxtLink to="/#discord">Discord</NuxtLink

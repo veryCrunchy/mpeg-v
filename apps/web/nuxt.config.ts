@@ -29,7 +29,10 @@ export default defineNuxtConfig({
         },
         { name: "theme-color", content: "#171919" },
       ],
-      link: [{ rel: "icon", type: "image/svg+xml", href: "/mark.svg" }],
+      link: [
+        { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+        { rel: "icon", sizes: "any", href: "/favicon.ico" },
+      ],
     },
   },
   compatibilityDate: "2025-01-01",

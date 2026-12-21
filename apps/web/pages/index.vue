@@ -262,7 +262,8 @@ const bars = Array.from(
       </section>
     </main>
     <footer class="site-footer shell">
-      <NuxtLink to="/" class="brand">MPEG-V.</NuxtLink
+      <NuxtLink to="/" class="brand" aria-label="MPEG-V home"
+        ><img src="/logo.svg" width="108" height="30" alt="" /></NuxtLink
       ><span>Made for the files you share.</span>
       <div>
         <NuxtLink to="/settings">Settings</NuxtLink
