@@ -36,7 +36,8 @@ export interface FileToolRequest {
   files: { name: string; url: string }[];
   options: FileToolOptions;
   maxOutputBytes: number;
-  actor?: { userId: string; guildId?: string };
+  /** channelId is only used for usage statistics. */
+  actor?: { userId: string; guildId?: string; channelId?: string };
 }
 export function validateFileRequest(value: unknown): FileToolRequest {
   if (!value || typeof value !== "object") {

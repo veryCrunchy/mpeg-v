@@ -36,6 +36,7 @@ Deno.test("settings command registers personal and server defaults with bounded 
     "show",
     "audio-video",
     "reset",
+    "auto-convert",
   ]);
   for (const group of command.options) {
     assert.ok(group.description.length <= 100);

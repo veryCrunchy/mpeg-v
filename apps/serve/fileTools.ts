@@ -7,6 +7,8 @@ import { errorResponse, HttpError, readJson, readLimited } from "./http.ts";
 import { withConversionSlot } from "./converter.ts";
 import { convertNative } from "./nativeFiles.ts";
 import { preferencesStore } from "./preferencesStore.ts";
+import { assertAllowed } from "./blockStore.ts";
+import { inputFormat, recordJob, recording } from "./metrics.ts";
 import { resolveAudioVideo } from "../web/utils/core/audioVideo.ts";
 import {
   type ArchiveMode,
@@ -197,14 +199,16 @@ export async function processBotFiles(
 
 export async function handleFileTools(req: Request): Promise<Response> {
   try {
+    let request: FileToolRequest;
+    try {
+      request = validateFileRequest(await readJson(req));
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(400, (error as Error).message);
+    }
+    // Refuse blocked actors before taking a conversion slot.
+    assertAllowed(request.actor);
     return await withConversionSlot(async () => {
-      let request: FileToolRequest;
-      try {
-        request = validateFileRequest(await readJson(req));
-      } catch (error) {
-        if (error instanceof HttpError) throw error;
-        throw new HttpError(400, (error as Error).message);
-      }
       const urls = request.files.map((file) => validateAttachmentUrl(file.url));
       const signal = AbortSignal.any([
         req.signal,
@@ -238,6 +242,7 @@ export async function handleFileTools(req: Request): Promise<Response> {
             bytes,
           });
         }
+        const started = performance.now();
         const result = await processBotFiles(request, files, signal);
         signal.throwIfAborted();
         if (result.bytes.length > request.maxOutputBytes) {
@@ -245,6 +250,19 @@ export async function handleFileTools(req: Request): Promise<Response> {
             413,
             "The result exceeds Discord's attachment limit. Try fewer pages, a smaller size or a shorter clip.",
           );
+        }
+        if (recording() && request.actor) {
+          void recordJob({
+            tool: request.operation,
+            type: "slash",
+            format: inputFormat(request.files[0]!.name),
+            userId: request.actor.userId,
+            guildId: request.actor.guildId,
+            channelId: request.actor.channelId,
+            milliseconds: performance.now() - started,
+            inputSize: total,
+            outputSize: result.bytes.length,
+          });
         }
         return new Response(responseBytes(result.bytes), {
           headers: {

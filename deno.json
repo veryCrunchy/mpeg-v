@@ -1,6 +1,6 @@
 {
   "tasks": {
-    "test": "deno test --allow-env --allow-run --allow-read --allow-write apps/serve/converter_test.ts apps/serve/fileTools_test.ts apps/serve/preferences_test.ts apps/serve/translationSessions_test.ts apps/hooks/verify_test.ts apps/bot/tests/audio_test.ts apps/bot/tests/fileCommands_test.ts apps/bot/tests/settings_test.ts apps/bot/tests/translationSession_test.ts",
+    "test": "deno test --allow-env --allow-run --allow-read --allow-write apps/serve/converter_test.ts apps/serve/fileTools_test.ts apps/serve/preferences_test.ts apps/serve/channelSettings_test.ts apps/serve/translationSessions_test.ts apps/hooks/verify_test.ts apps/bot/tests/audio_test.ts apps/bot/tests/fileCommands_test.ts apps/bot/tests/settings_test.ts apps/bot/tests/channelSettings_test.ts apps/bot/tests/translationSession_test.ts",
     "build:web": "docker build -t mpeg-v-web apps/web",
     "build:bot": "docker build -t mpeg-v-bot -f apps/bot/Dockerfile .",
     "build:hooks": "docker build -t mpeg-v-hooks -f apps/hooks/Dockerfile apps/hooks",

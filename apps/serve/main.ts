@@ -4,12 +4,21 @@ import { isAuthorized } from "@mpeg-v/utils";
 import { errorResponse } from "./http.ts";
 import { handleFileTools } from "./fileTools.ts";
 import { handlePreferences } from "./preferences.ts";
+import { handleBlocks, handleChannelSettings } from "./channelSettings.ts";
+import { handleMetrics } from "./metrics.ts";
 
 export async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   if (
     url.pathname === "/preferences" || url.pathname.startsWith("/preferences/")
   ) return handlePreferences(req);
+  if (url.pathname.startsWith("/channel-settings/")) {
+    return handleChannelSettings(req);
+  }
+  if (url.pathname === "/blocks" || url.pathname.startsWith("/blocks/")) {
+    return handleBlocks(req);
+  }
+  if (url.pathname.startsWith("/metrics/")) return handleMetrics(req);
   if (url.pathname === "/tools/file" && req.method === "POST") {
     if (!isAuthorized(req)) {
       return new Response(null, {

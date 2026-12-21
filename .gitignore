@@ -21,3 +21,4 @@ coverage/
 
 # Seyfert command cache
 apps/bot/commands.json
+apps/bot/commands.activity.json

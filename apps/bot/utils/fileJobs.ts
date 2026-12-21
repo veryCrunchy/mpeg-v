@@ -94,7 +94,11 @@ export async function runFileCommand(
         options,
         files: files.map((file) => ({ name: file.filename, url: file.url })),
         maxOutputBytes: limit,
-        actor: { userId: ctx.author.id, guildId: ctx.guildId },
+        actor: {
+          userId: ctx.author.id,
+          guildId: ctx.guildId,
+          channelId: ctx.channelId,
+        },
       }),
     });
     if (!response.ok) {

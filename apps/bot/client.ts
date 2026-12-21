@@ -8,10 +8,8 @@ const client = new WorkerClient({
     handleVoiceGatewayPayload(packet);
   },
   commands: {
-    prefix: () => {
-      return ["mv", ".v"];
-    },
-    reply: () => true,
+    // No text prefix: every command is a slash or menu command, so the bot
+    // never has to read what people type.
     // deferReplyResponse: (ctx) => ({
     //   content: "Please wait, processing your request...",
     // }),
@@ -31,17 +29,22 @@ client.setServices({
 // This will start the connection with the gateway and load commands, events, components and langs
 await client
   .start()
-  .then(() => {
-    if (Deno.env.get("DISCORD_ACTIVITY_ENABLED") === "true") {
-      client.commands.entryPoint = new FileActivityEntry();
-    }
-    return client.uploadCommands({ cachePath: "./commands.json" });
+  .then(async () => {
+    const activity = Deno.env.get("DISCORD_ACTIVITY_ENABLED") === "true";
+    if (activity) client.commands.entryPoint = new FileActivityEntry();
+    // The upload cache does not compare the entry point. Each mode keeps its
+    // own cache and drops the other one, so switching modes always uploads.
+    const caches = ["./commands.json", "./commands.activity.json"];
+    await Deno.remove(caches[activity ? 0 : 1]).catch(() => {});
+    return client.uploadCommands({ cachePath: caches[activity ? 1 : 0] });
   });
 
 Deno.env.set("START_TIME", Date.now().toString());
 
 declare module "seyfert" {
-  interface UsingClient extends ParseClient<WorkerClient<true>> { }
+  interface SeyfertRegistry {
+    client: ParseClient<WorkerClient<true>>;
+  }
   interface ExtendedRC {
     production: boolean;
   }

@@ -5,6 +5,15 @@ import { ALLOWED_EXTENSIONS } from "utils/general.ts";
 import { CommandContext, MenuCommandContext } from "seyfert";
 import type { AudioVideoSettings } from "../../web/utils/core/audioVideo.ts";
 
+/** The worker refused this account or server. See the terms of service. */
+export class BlockedError extends Error {
+  constructor() {
+    super("MPEG-V is not available to this account or server.", {
+      cause: "Access was removed for breaking the terms of service.",
+    });
+  }
+}
+
 export function filterAudioFiles<T extends { filename: string }>(
   files: T[],
 ): T[] {
@@ -44,7 +53,6 @@ export async function generateVideo(
   type: ConversionLogs["type"],
   audioVideo?: Partial<AudioVideoSettings>,
 ): Promise<[AttachmentBuilder, Response]> {
-  const extension = file.filename.split(".").pop()!.toLowerCase();
   const guild = ctx.guildId ? await ctx.guild() : undefined;
   const discordLimit = ctx instanceof Message
     ? undefined
@@ -62,17 +70,14 @@ export async function generateVideo(
 
   const data: GenerateVideoRequest = {
     url: file.url,
-    logs: {
-      user_id: ctx.author.id,
-      guild_id: ctx.guildId ?? "DM",
-      date_created,
-      type,
-      audio_format: extension,
-      file_name: file.filename,
-    },
+    logs: { date_created, type },
     tier_limit: guild?.premiumTier || 0,
     max_output_bytes: outputLimit,
-    actor: { userId: ctx.author.id, guildId: ctx.guildId },
+    actor: {
+      userId: ctx.author.id,
+      guildId: ctx.guildId,
+      channelId: ctx.channelId,
+    },
     audioVideo,
   };
   const res = await fetch(Deno.env.get("STREAM") + "/generate", {
@@ -85,6 +90,10 @@ export async function generateVideo(
     body: JSON.stringify(data),
   });
 
+  if (res.status === 403) {
+    await res.body?.cancel();
+    throw new BlockedError();
+  }
   if (res.status === 429) {
     await res.body?.cancel();
     throw new Error("All converters are busy. Please try again shortly.");

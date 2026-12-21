@@ -1,5 +1,4 @@
-import { createItem, determineSizeLimit } from "@mpeg-v/utils";
-import { ServeItem } from "@mpeg-v/types";
+import { determineSizeLimit } from "@mpeg-v/utils";
 import {
   convertAudio,
   MAX_INPUT_BYTES,
@@ -7,6 +6,8 @@ import {
 } from "./converter.ts";
 import { errorResponse, HttpError, readJson } from "./http.ts";
 import { preferencesStore } from "./preferencesStore.ts";
+import { assertAllowed } from "./blockStore.ts";
+import { inputFormat, recordJob, recording } from "./metrics.ts";
 import {
   type AudioVideoSettings,
   resolveAudioVideo,
@@ -33,11 +34,20 @@ export function validateAttachmentUrl(value: unknown): URL {
 
 export default async function generate(req: Request): Promise<Response> {
   try {
+    // Parse and refuse blocked actors before taking a conversion slot, so a
+    // busy worker never answers a blocked account with "try again".
+    const json = await readJson(req);
+    if (!json || typeof json !== "object") {
+      throw new HttpError(400, "Invalid request.");
+    }
+    if (
+      json.actor !== undefined &&
+      (!json.actor || !validDiscordId(json.actor.userId) ||
+        json.actor.guildId !== undefined &&
+          !validDiscordId(json.actor.guildId))
+    ) throw new HttpError(400, "Invalid settings owner.");
+    assertAllowed(json.actor);
     return await withConversionSlot(async () => {
-      const json = await readJson(req);
-      if (!json || typeof json !== "object") {
-        throw new HttpError(400, "Invalid request.");
-      }
       const url = validateAttachmentUrl(json.url);
       let settings: AudioVideoSettings;
       try {
@@ -45,12 +55,6 @@ export default async function generate(req: Request): Promise<Response> {
           json.audioVideo ?? {},
           false,
         ) as Partial<AudioVideoSettings>;
-        if (
-          json.actor !== undefined &&
-          (!validDiscordId(json.actor?.userId) ||
-            json.actor?.guildId !== undefined &&
-              !validDiscordId(json.actor.guildId))
-        ) throw new Error("Invalid settings owner.");
         settings = json.actor
           ? preferencesStore().resolve(
             json.actor.userId,
@@ -97,19 +101,20 @@ export default async function generate(req: Request): Promise<Response> {
           signal,
           settings,
         );
-        if (
-          Deno.env.get("ENV") === "production" && json.logs &&
-          typeof json.logs === "object"
-        ) {
-          void createItem(ServeItem.ConversionLogs, {
-            ...json.logs,
-            conversion_time: result.milliseconds,
-            input_size: result.inputSize,
-            output_size: result.bytes.length,
-            file_duration: result.duration,
-            input_bitrate: 0,
-            output_bitrate: settings.bitrate * 1000,
-            cached: false,
+        if (recording() && json.actor && json.logs) {
+          void recordJob({
+            tool: "audio-to-video",
+            type: String(json.logs.type),
+            format: inputFormat(url.pathname),
+            userId: json.actor.userId,
+            guildId: json.actor.guildId,
+            channelId: json.actor.channelId,
+            date: json.logs.date_created,
+            milliseconds: result.milliseconds,
+            inputSize: result.inputSize,
+            outputSize: result.bytes.length,
+            duration: result.duration,
+            bitrate: settings.bitrate * 1000,
           });
         }
         return videoResponse(result);

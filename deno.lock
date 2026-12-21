@@ -1,5 +1,5 @@
 {
-  "version": "4",
+  "version": "5",
   "specifiers": {
     "npm:@discordjs/voice@0.19.2": "0.19.2_opusscript@0.1.1",
     "npm:@types/node@*": "22.12.0",
@@ -7,7 +7,7 @@
     "npm:opusscript@~0.1.1": "0.1.1",
     "npm:pdf-lib@1.17.1": "1.17.1",
     "npm:prism-media@^1.3.5": "1.3.5_opusscript@0.1.1",
-    "npm:seyfert@4.6.0": "4.6.0"
+    "npm:seyfert@6.2.1": "6.2.1"
   },
   "npm": {
     "@discordjs/voice@0.19.2_opusscript@0.1.1": {
@@ -61,53 +61,80 @@
       ]
     },
     "@snazzah/davey-android-arm-eabi@0.1.12": {
-      "integrity": "sha512-6VC/an+Sx5dI5skb+90rYcIB1jhm48Rl0nDaw0UNT4bz1rMjpVfmmZqeocYXMq96IdbBMlE6OTKGcBm2C3gkQg=="
+      "integrity": "sha512-6VC/an+Sx5dI5skb+90rYcIB1jhm48Rl0nDaw0UNT4bz1rMjpVfmmZqeocYXMq96IdbBMlE6OTKGcBm2C3gkQg==",
+      "os": ["android"],
+      "cpu": ["arm"]
     },
     "@snazzah/davey-android-arm64@0.1.12": {
-      "integrity": "sha512-0Bwd03/JsTFhlPhF4q/LW0RxSzntFpQdhz+TBdFljYSg8IEyA38saPJeTNjpIgDfhAumPzvhCdfS6O5qT8yXDw=="
+      "integrity": "sha512-0Bwd03/JsTFhlPhF4q/LW0RxSzntFpQdhz+TBdFljYSg8IEyA38saPJeTNjpIgDfhAumPzvhCdfS6O5qT8yXDw==",
+      "os": ["android"],
+      "cpu": ["arm64"]
     },
     "@snazzah/davey-darwin-arm64@0.1.12": {
-      "integrity": "sha512-lKMV6ITi9BQLt0fx/pAT7M8xcojVK7bryVJGdaW3bq8gABFslS3ti/KzrWabQvhpEV71FZe5mV0UcKHFVaTsZw=="
+      "integrity": "sha512-lKMV6ITi9BQLt0fx/pAT7M8xcojVK7bryVJGdaW3bq8gABFslS3ti/KzrWabQvhpEV71FZe5mV0UcKHFVaTsZw==",
+      "os": ["darwin"],
+      "cpu": ["arm64"]
     },
     "@snazzah/davey-darwin-x64@0.1.12": {
-      "integrity": "sha512-vXXc/eW/e3TQeb7VsdtrPqs3/22j0aSqiP1ZXmZtDjQRBwgSxwItWYa6sh5MELP2EHB2igNlGzB6Hc0XlbGi4g=="
+      "integrity": "sha512-vXXc/eW/e3TQeb7VsdtrPqs3/22j0aSqiP1ZXmZtDjQRBwgSxwItWYa6sh5MELP2EHB2igNlGzB6Hc0XlbGi4g==",
+      "os": ["darwin"],
+      "cpu": ["x64"]
     },
     "@snazzah/davey-freebsd-x64@0.1.12": {
-      "integrity": "sha512-G1gas5HrC4Xp3mRY0+OeAqXS6fG2tRgBEc8gQh69Hw4YK9RV9mzQKcmoKMkBM72U1+2C+2u57dolnKKzwozByQ=="
+      "integrity": "sha512-G1gas5HrC4Xp3mRY0+OeAqXS6fG2tRgBEc8gQh69Hw4YK9RV9mzQKcmoKMkBM72U1+2C+2u57dolnKKzwozByQ==",
+      "os": ["freebsd"],
+      "cpu": ["x64"]
     },
     "@snazzah/davey-linux-arm-gnueabihf@0.1.12": {
-      "integrity": "sha512-97Fujh82r2Ll7dPZeNuoZ3yKfsqycf3c93OWXOo/ThNL/18Onl2Ht4SIvpX6VHhfeS9bDpHJ1lHCaz1b/i5ocw=="
+      "integrity": "sha512-97Fujh82r2Ll7dPZeNuoZ3yKfsqycf3c93OWXOo/ThNL/18Onl2Ht4SIvpX6VHhfeS9bDpHJ1lHCaz1b/i5ocw==",
+      "os": ["linux"],
+      "cpu": ["arm"]
     },
     "@snazzah/davey-linux-arm64-gnu@0.1.12": {
-      "integrity": "sha512-FWyAOv52cHKDM4BOsmImKKogHFvqNFoXmZcicNJbX3XpVl8Mas88ZoXQ+IA5V+qc9pNtAl1MbWwEZ9JrqAQtbg=="
+      "integrity": "sha512-FWyAOv52cHKDM4BOsmImKKogHFvqNFoXmZcicNJbX3XpVl8Mas88ZoXQ+IA5V+qc9pNtAl1MbWwEZ9JrqAQtbg==",
+      "os": ["linux"],
+      "cpu": ["arm64"]
     },
     "@snazzah/davey-linux-arm64-musl@0.1.12": {
-      "integrity": "sha512-ptRbLSQxtV6EjXppS5z7qaPDI0NRKhrkJYsTlAjEghmOvlAObozSCYYnMO6nbkt6Ab3+lWqyahClzcRNcD2ouw=="
+      "integrity": "sha512-ptRbLSQxtV6EjXppS5z7qaPDI0NRKhrkJYsTlAjEghmOvlAObozSCYYnMO6nbkt6Ab3+lWqyahClzcRNcD2ouw==",
+      "os": ["linux"],
+      "cpu": ["arm64"]
     },
     "@snazzah/davey-linux-x64-gnu@0.1.12": {
-      "integrity": "sha512-w86fZvhJn0ErOoAQHt2UbQ95V/cgwvfvQ4GlTPQLCzt58nn+rLlXLgPn90qYlSQrZxFW38rKXwqVOMbm9p+pwQ=="
+      "integrity": "sha512-w86fZvhJn0ErOoAQHt2UbQ95V/cgwvfvQ4GlTPQLCzt58nn+rLlXLgPn90qYlSQrZxFW38rKXwqVOMbm9p+pwQ==",
+      "os": ["linux"],
+      "cpu": ["x64"]
     },
     "@snazzah/davey-linux-x64-musl@0.1.12": {
-      "integrity": "sha512-LLNnO+hfG41ymeI+O1YHo5/0h3aKaetUNLdkBwpdJsjoyKMXZaeCnB+aHNkkupJCMPmWS0g6iPMCHUOqZSBcTg=="
+      "integrity": "sha512-LLNnO+hfG41ymeI+O1YHo5/0h3aKaetUNLdkBwpdJsjoyKMXZaeCnB+aHNkkupJCMPmWS0g6iPMCHUOqZSBcTg==",
+      "os": ["linux"],
+      "cpu": ["x64"]
     },
     "@snazzah/davey-wasm32-wasi@0.1.12": {
       "integrity": "sha512-MPKFuqYVkDFXheR7qmtEY4FWxQ/ADfgsCojQWHi13sibUqCTR9q2F1LqNn2i9IVh3sh1sxeg87fdFMCH63pl7g==",
       "dependencies": [
         "@napi-rs/wasm-runtime"
-      ]
+      ],
+      "cpu": ["wasm32"]
     },
     "@snazzah/davey-win32-arm64-msvc@0.1.12": {
-      "integrity": "sha512-Uf4OYHyfbXpzyaOqIV8/h6kv166Qni5+Bxmc1E/ov4uhhKO8qXbOky8zbVOzu0U4cv5ll3s4IQ8jDAJkx/K75Q=="
+      "integrity": "sha512-Uf4OYHyfbXpzyaOqIV8/h6kv166Qni5+Bxmc1E/ov4uhhKO8qXbOky8zbVOzu0U4cv5ll3s4IQ8jDAJkx/K75Q==",
+      "os": ["win32"],
+      "cpu": ["arm64"]
     },
     "@snazzah/davey-win32-ia32-msvc@0.1.12": {
-      "integrity": "sha512-nRVbKTsb2ldcPI8D4BDA7P/UeiMEMvR+wYuUMp7H1pRD/3dF2hKo+MzUU+Pn78EhuYA3CWHItiAcS/GsPld67A=="
+      "integrity": "sha512-nRVbKTsb2ldcPI8D4BDA7P/UeiMEMvR+wYuUMp7H1pRD/3dF2hKo+MzUU+Pn78EhuYA3CWHItiAcS/GsPld67A==",
+      "os": ["win32"],
+      "cpu": ["ia32"]
     },
     "@snazzah/davey-win32-x64-msvc@0.1.12": {
-      "integrity": "sha512-AgUA3itPDVkxQq7RIkgE1thCiWePwWjyfOZefBBxGIlMWpRUOSwF4vY9kNLnrScyJcFULdR+Zm8PwiwV8/RKnw=="
+      "integrity": "sha512-AgUA3itPDVkxQq7RIkgE1thCiWePwWjyfOZefBBxGIlMWpRUOSwF4vY9kNLnrScyJcFULdR+Zm8PwiwV8/RKnw==",
+      "os": ["win32"],
+      "cpu": ["x64"]
     },
     "@snazzah/davey@0.1.12": {
       "integrity": "sha512-V+NlX5931RwVamZhhEfZekMdcvXDKdMAmHW1AuGaykVQsNyBOq3bpmGpoKRBDCYgFWKIufJ0Dcg3m4cYhvUy6g==",
-      "dependencies": [
+      "optionalDependencies": [
         "@snazzah/davey-android-arm-eabi",
         "@snazzah/davey-android-arm64",
         "@snazzah/davey-darwin-arm64",
@@ -167,10 +194,14 @@
       "integrity": "sha512-IQdl0Q01m4LrkN1EGIE9lphov5Hy7WWlH6ulf5QdGePLlPas9p2mhgddTEHrlaXYjjFToM1/rWuwF37VF4taaA==",
       "dependencies": [
         "opusscript"
+      ],
+      "optionalPeers": [
+        "opusscript"
       ]
     },
-    "seyfert@4.6.0": {
-      "integrity": "sha512-dw5tTdz4E5YUbzbUelIdBEI+x4ULcDVsCdsDXW9wl+bFn/XCYT7uQMw+29/Hfd5+K0IDM7gALhxOQRumcaGmRg=="
+    "seyfert@6.2.1": {
+      "integrity": "sha512-OjDNa3zykx3znW1jc1gKCE7178Db2Q1qvUPVE8kHUiEkA2G1IqYmN8+N5VJwQFjuln9eaZ18ZjoC1NQwWTTpnA==",
+      "bin": true
     },
     "tslib@1.14.1": {
       "integrity": "sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg=="
@@ -197,7 +228,7 @@
           "npm:@discordjs/voice@0.19.2",
           "npm:opusscript@~0.1.1",
           "npm:prism-media@^1.3.5",
-          "npm:seyfert@4.6.0"
+          "npm:seyfert@6.2.1"
         ]
       },
       "apps/serve": {

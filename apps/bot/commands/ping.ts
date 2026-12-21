@@ -1,9 +1,10 @@
-import { Command, type CommandContext, Declare } from "seyfert";
+import { Command, type CommandContext, Declare, IgnoreCommand } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types/index.js";
 
 @Declare({
   name: "ping",
   description: "Show latency with Discord",
+  ignore: IgnoreCommand.Message,
 })
 export default class PingCommand extends Command {
   override async run(ctx: CommandContext) {

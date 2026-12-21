@@ -8,7 +8,10 @@ export interface ScienceInstalls {
 
 export interface ConversionLogs {
   date_created: string | Date;
-  file_name: string;
+  /** Only on older records; file names are no longer collected. */
+  file_name: string | null;
+  tool: string;
+  channel_id: string | null;
   type: "auto" | "slash" | "menu" | "button";
   conversion_time: number;
   input_size: number;

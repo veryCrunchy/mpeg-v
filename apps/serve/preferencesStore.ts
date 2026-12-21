@@ -14,8 +14,11 @@ import {
 } from "../web/utils/core/audioVideo.ts";
 import { HttpError } from "./http.ts";
 
+export const SCHEMA_VERSION = 2;
+
 export class PreferencesStore {
-  private database: DatabaseSync;
+  /** Shared by the channel settings, stats options and block stores. */
+  readonly database: DatabaseSync;
   private closed = false;
   constructor(path: string) {
     const [major, minor, patch] = Deno.version.deno.split(".").map(Number);
@@ -37,7 +40,7 @@ export class PreferencesStore {
       const version = (this.database.prepare("PRAGMA user_version").get() as {
         user_version: number;
       }).user_version;
-      if (version !== 0 && version !== 1) {
+      if (!Number.isInteger(version) || version < 0 || version > SCHEMA_VERSION) {
         throw new Error("Unsupported preference database version.");
       }
       this.database.exec(
@@ -50,14 +53,37 @@ export class PreferencesStore {
           settings TEXT NOT NULL CHECK(json_valid(settings)),
           revision TEXT NOT NULL,
           PRIMARY KEY(scope, owner_id)
-        ) STRICT; PRAGMA user_version=1;`);
+        ) STRICT;
+        -- channel_id '' holds the server default; other rows override one channel.
+        CREATE TABLE IF NOT EXISTS channel_settings (
+          guild_id TEXT NOT NULL,
+          channel_id TEXT NOT NULL,
+          settings TEXT NOT NULL CHECK(json_valid(settings)),
+          PRIMARY KEY(guild_id, channel_id)
+        ) STRICT, WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS blocks (
+          scope TEXT NOT NULL CHECK(scope IN ('user','guild')),
+          subject_id TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY(scope, subject_id)
+        ) STRICT, WITHOUT ROWID;
+        -- Usage records live in the CMS; this only holds each owner's choices.
+        CREATE TABLE IF NOT EXISTS metrics_options (
+          scope TEXT NOT NULL CHECK(scope IN ('user','guild')),
+          owner_id TEXT NOT NULL,
+          public INTEGER NOT NULL DEFAULT 0 CHECK(public IN (0,1)),
+          recording INTEGER NOT NULL DEFAULT 1 CHECK(recording IN (0,1)),
+          PRIMARY KEY(scope, owner_id)
+        ) STRICT, WITHOUT ROWID;
+        PRAGMA user_version=${SCHEMA_VERSION};`);
       });
     } catch (error) {
       this.database.close();
       throw error;
     }
   }
-  private transaction<T>(work: () => T): T {
+  transaction<T>(work: () => T): T {
     this.database.exec("BEGIN IMMEDIATE");
     try {
       const value = work();

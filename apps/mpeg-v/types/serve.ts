@@ -11,16 +11,9 @@ export interface GenerateVideoRequest {
   tier_limit: number;
   /** Discord's interaction-specific upload limit, capped by the worker. */
   max_output_bytes?: number;
-  actor?: { userId: string; guildId?: string };
+  /** channelId is only used for usage statistics. */
+  actor?: { userId: string; guildId?: string; channelId?: string };
   audioVideo?: Partial<AudioVideoSettings>;
-  logs: Omit<
-    ConversionLogs,
-    | "cached"
-    | "conversion_time"
-    | "file_duration"
-    | "input_bitrate"
-    | "input_size"
-    | "output_bitrate"
-    | "output_size"
-  >;
+  /** How the conversion started and when. The worker fills in the rest. */
+  logs: Pick<ConversionLogs, "type" | "date_created">;
 }

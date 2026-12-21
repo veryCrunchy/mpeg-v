@@ -3,8 +3,8 @@ FROM denoland/deno:2.7.7
 WORKDIR /app
 COPY apps/mpeg-v ./apps/mpeg-v 
 COPY apps/bot ./apps/bot
-COPY apps/web/utils/core/streams.ts ./apps/web/utils/core/streams.ts
-COPY apps/web/utils/core/audioVideo.ts ./apps/web/utils/core/audioVideo.ts
+# Shared, runtime-neutral modules: settings, stats and stream helpers.
+COPY apps/web/utils/core ./apps/web/utils/core
 
 EXPOSE 3000
 WORKDIR /app/apps/bot
