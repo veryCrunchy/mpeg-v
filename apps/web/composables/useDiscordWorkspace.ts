@@ -1,7 +1,8 @@
 import type { DiscordSDK } from "@discord/embedded-app-sdk";
 export function useDiscordWorkspace() {
   const config = useRuntimeConfig();
-  const guildId = ref("");
+  const guildId = ref(""),
+    channelId = ref("");
   const connected = ref(false),
     connecting = ref(false),
     sharing = ref(false);
@@ -23,6 +24,7 @@ export function useDiscordWorkspace() {
         if (disposed) throw new Error("Workspace closed.");
         sdk = new DiscordSDK(config.public.discordClientId);
         guildId.value = sdk.guildId ?? "";
+        channelId.value = sdk.channelId ?? "";
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -118,29 +120,37 @@ export function useDiscordWorkspace() {
       sharing.value = false;
     }
   }
-  async function preferences(method = "GET", body?: unknown) {
+  /** Calls one of this site's signed-in API routes with the in-memory token. */
+  async function api(path: string, method = "GET", body?: unknown) {
     if (!connected.value || disposed) {
-      throw new Error("Connect to Discord to save preferences.");
+      throw new Error("Connect to Discord first.");
     }
-    const response = await fetch(
-      `/api/preferences${
-        guildId.value ? `?guildId=${encodeURIComponent(guildId.value)}` : ""
-      }`,
-      {
-        method,
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.any([requests.signal, AbortSignal.timeout(20_000)]),
+    const response = await fetch(path, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
       },
-    );
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.any([requests.signal, AbortSignal.timeout(30_000)]),
+    });
     if (response.status === 401) {
       accessToken = "";
       connected.value = false;
     }
     return check(response);
+  }
+  function preferences(method = "GET", body?: unknown) {
+    if (!connected.value || disposed) {
+      return Promise.reject(new Error("Connect to Discord to save preferences."));
+    }
+    return api(
+      `/api/preferences${
+        guildId.value ? `?guildId=${encodeURIComponent(guildId.value)}` : ""
+      }`,
+      method,
+      body,
+    );
   }
   onBeforeUnmount(() => {
     disposed = true;
@@ -157,6 +167,8 @@ export function useDiscordWorkspace() {
     share,
     prepare,
     guildId,
+    channelId,
     preferences,
+    api,
   };
 }

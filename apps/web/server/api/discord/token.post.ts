@@ -25,6 +25,19 @@ export default defineEventHandler(async (event) => {
       statusCode: 400,
       statusMessage: "Invalid sign-in request.",
     });
+  // The website signs in with a redirect; the Activity's SDK flow sends none.
+  // Discord also checks this against the application's registered redirects.
+  const redirect = (body as { redirectUri?: unknown }).redirectUri;
+  const origin = getHeader(event, "origin");
+  if (
+    redirect !== undefined &&
+    (typeof redirect !== "string" || !origin ||
+      ![`${origin}/settings`, `${origin}/stats`].includes(redirect))
+  )
+    throw createError({
+      statusCode: 400,
+      statusMessage: "Invalid sign-in request.",
+    });
   const response = await fetch("https://discord.com/api/oauth2/token", {
     method: "POST",
     signal: AbortSignal.timeout(10_000),
@@ -34,6 +47,7 @@ export default defineEventHandler(async (event) => {
       client_secret: config.discordClientSecret,
       grant_type: "authorization_code",
       code,
+      ...(typeof redirect === "string" ? { redirect_uri: redirect } : {}),
     }),
   });
   if (!response.ok)

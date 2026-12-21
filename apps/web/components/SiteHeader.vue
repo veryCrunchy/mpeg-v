@@ -20,6 +20,8 @@ const installUrl = computed(
     <nav aria-label="Main navigation">
       <NuxtLink to="/#tools">Tools</NuxtLink
       ><NuxtLink to="/#discord">Discord</NuxtLink
+      ><NuxtLink to="/settings">Settings</NuxtLink
+      ><NuxtLink to="/stats">Stats</NuxtLink
       ><a href="https://github.com/veryCrunchy/mpeg-v"
         >GitHub <span aria-hidden="true">↗</span></a
       >

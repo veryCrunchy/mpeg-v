@@ -265,7 +265,10 @@ const bars = Array.from(
       <NuxtLink to="/" class="brand">MPEG-V.</NuxtLink
       ><span>Made for the files you share.</span>
       <div>
-        <NuxtLink to="/privacy">File privacy</NuxtLink
+        <NuxtLink to="/settings">Settings</NuxtLink
+        ><NuxtLink to="/stats">Stats</NuxtLink
+        ><NuxtLink to="/privacy">Privacy</NuxtLink
+        ><NuxtLink to="/terms">Terms</NuxtLink
         ><a href="https://github.com/veryCrunchy/mpeg-v">GitHub ↗</a>
       </div>
     </footer>

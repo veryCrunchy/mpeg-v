@@ -59,6 +59,13 @@ Access tokens stay in page memory and request Authorization headers. They are
 not stored in localStorage, URLs, cookies, server sessions or logs. The OAuth
 client secret and worker token remain server-only.
 
+**Server settings** in the Activity header opens the per-channel automatic
+conversion settings for the current server without leaving the workspace. It
+needs the same connection, Manage Server to save, and `NUXT_DISCORD_BOT_TOKEN`
+on the web server to list channels. The website's `/settings` and `/stats` pages
+use an ordinary OAuth2 redirect instead of the SDK: register `<site>/settings`
+and `<site>/stats` as redirect URIs.
+
 Sharing uploads the converted bytes to Discord's Activity attachment endpoint,
 then opens `openShareMomentDialog`. Opening that dialog does not prove a message
 was sent. The user chooses the final destination and confirms sharing in Discord.

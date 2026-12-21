@@ -113,6 +113,9 @@ for its source, build instructions and codec licenses before distributing builds
 | `/settings show` | View personal or server defaults and effective conversion settings |
 | `/settings audio-video` | Save selected audio-to-video defaults for yourself or a server |
 | `/settings reset` | Remove one saved setting or all overrides |
+| `/settings auto-convert` | View or change automatic audio conversion for the server or one channel |
+| `/stats me`, `/stats server` | Usage statistics for yourself or the server |
+| `/stats options` | Turn usage recording off, or share totals with a link |
 
 File commands default to private responses. `public:true` explicitly posts the
 result publicly; it does not change visibility of an attachment already posted
@@ -128,7 +131,8 @@ PDF-to-image and PDF text extraction are available in the browser and Activity.
 Discord attachments and returns the result bytes directly, with no stored job
 history. Native media tools use temporary files, while document tools run in
 terminable workers. The pure processing modules in `apps/web/utils/core` are
-shared by the browser and Deno service. New file commands do not write analytics.
+shared by the browser and Deno service. In production each finished job writes
+one usage row; see [Usage statistics](#usage-statistics).
 
 The commands are implemented locally. Starting the real bot connects to Discord
 and uploads its commands, so offline checks must use `deno task test` instead.
@@ -155,6 +159,68 @@ The encoder is killed on cancellation, timeout or output overflow. Temporary
 inputs are removed in a `finally` block. Configure host-level temporary-file
 cleanup for abnormal process or host termination.
 
+## Automatic conversion per channel
+
+The bot replies to audio attachments with a waveform video. It reads only the
+attachment list of a message, never its text, and has no text-prefix commands.
+Servers decide where this happens:
+
+```text
+/settings auto-convert                              # view
+/settings auto-convert state:off                    # whole server
+/settings auto-convert state:on channel:#clips      # one channel
+/settings auto-convert state:default channel:#clips # follow the server again
+```
+
+The same settings are on the website at `/settings` (sign in with Discord, pick a
+server) and in the Activity under **Server settings**. A channel's own setting
+wins, then the server default, then the built-in default (on). Threads and forum
+posts follow their parent channel. Changing settings needs Manage Server; the
+website lists only channels the signed-in member can see. Direct messages always
+convert. If the settings service cannot be reached the bot stays silent rather
+than convert where a server turned it off. `/generate video` and the message
+menu work everywhere regardless.
+
+The website reads a server's roles and channels with `NUXT_DISCORD_BOT_TOKEN`
+and needs `<site>/settings` and `<site>/stats` registered as OAuth2 redirects in
+the Developer Portal. Without the bot token, use the bot command instead.
+
+## Usage statistics
+
+A production worker (`ENV=production` with `API` set) records one row per
+finished bot job in the CMS collection `conversion_logs`: time, tool, how it was
+started, input extension, sizes, media length, processing time, user ID, server
+ID and channel ID. File names are no longer recorded (older rows still have
+them). Browser and Activity conversions are never recorded.
+
+| View | Who can see it |
+| --- | --- |
+| `/stats me`, website `/stats` signed in | The person themselves |
+| `/stats server`, website `/stats?guild=ID` | Members with Manage Server, or anyone once the server shares its totals |
+| Website `/stats` | Everyone: combined totals only |
+
+`/stats options recording:false` stops recording for an account or (for
+managers) a server; `public:true` shares totals by link. These choices are
+stored in the settings database, and the worker reads statistics from the CMS
+with short-lived caching. Deleting existing rows is a manual CMS task.
+
+## Blocking abuse
+
+Blocked accounts and servers are refused by the worker before any download:
+commands answer with a terms-of-service notice and automatic conversion stays
+silent. Blocks live in the settings database and take effect immediately.
+
+```sh
+cd apps/serve
+deno task admin block user 123456789012345678 spam uploads
+deno task admin block server 234567890123456789
+deno task admin unblock user 123456789012345678
+deno task admin blocks
+```
+
+The worker also exposes `GET /blocks`, `PUT /blocks/{user|guild}/{id}` with an
+optional `{"reason"}` and `DELETE` on the same path, all behind the API token.
+
 ## Saved preferences
 
 The conversion worker owns a local SQLite database for personal and server
@@ -162,7 +228,9 @@ audio-to-video preferences. It stores Discord IDs, selected settings and random
 revision tokens. It stores no files, OAuth tokens, display names or conversion
 history. Translation-session storage remains separate.
 
-The database is created automatically on first use. To initialize it without
+The database is created automatically on first use and upgraded in place (schema 2 adds channel
+settings, statistics choices and blocks). Once upgraded, an older worker build
+refuses to open it. To initialize it without
 starting the bot or connecting to Discord:
 
 ```sh

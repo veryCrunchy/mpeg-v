@@ -100,8 +100,19 @@ const busy = ref(false),
 const error = ref(""),
   status = ref("");
 const fileInput = ref<HTMLInputElement>();
-const { connected, connecting, sharing, connect, share, prepare, guildId, preferences } =
+const { connected, connecting, sharing, connect, share, prepare, guildId, channelId, preferences, api } =
   useDiscordWorkspace();
+// Inside Discord the server's settings open in place: leaving this component would close the Activity.
+const view = ref<"tools" | "settings">("tools");
+async function openSettings() {
+  error.value = "";
+  try {
+    if (!connected.value) await connect();
+    if (connected.value) view.value = "settings";
+  } catch (cause) {
+    error.value = (cause as Error).message;
+  }
+}
 let controller: AbortController | undefined;
 let generation = 0;
 const media = computed(() =>
@@ -368,8 +379,25 @@ onBeforeUnmount(() => {
       <span v-if="connected" class="connection-label"
         ><span class="status-dot" /> Connected to Discord</span
       >
+      <button
+        v-if="inDiscord && guildId"
+        class="button button-small button-secondary"
+        :disabled="connecting || busy || sharing"
+        @click="view === 'settings' ? (view = 'tools') : openSettings()"
+      >
+        {{ view === "settings" ? "Back to tools" : "Server settings" }}
+      </button>
     </div>
-    <div class="workspace-grid">
+    <ChannelSettings
+      v-if="view === 'settings' && connected && guildId"
+      :guild-id="guildId"
+      :current-channel-id="channelId"
+      :request="api"
+    />
+    <p v-if="view === 'settings' && error" class="error-message" role="alert">
+      {{ error }}
+    </p>
+    <div v-show="view === 'tools'" class="workspace-grid">
       <aside class="tool-sidebar">
         <div role="group" aria-label="File tools">
           <button
