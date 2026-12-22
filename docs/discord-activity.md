@@ -101,6 +101,15 @@ on the web server to list channels. The website's own pages use an ordinary
 OAuth2 redirect instead of the SDK, all through one address: register
 `<site>/signin` as a redirect URI.
 
+**Invite** asks people in with Discord's own dialogs. A link shared this way
+opens a new Activity for whoever follows it, so the link carries a code for the
+room it was sent from (`custom_id`, made by `/api/together/invite`). The
+Activity that opens hands the code back and the person lands in that room: the
+shared room of the other Activity, or the board or document from chat. They
+stay only while still taking part in the Activity they came through. Codes last
+six hours and live in the web server's memory. Someone who joins an Activity
+where others are already in its shared room is taken there as well.
+
 Sharing uploads the converted bytes to Discord's Activity attachment endpoint,
 then opens `openShareMomentDialog`. Opening that dialog does not prove a message
 was sent. The user chooses the final destination and confirms sharing in Discord.

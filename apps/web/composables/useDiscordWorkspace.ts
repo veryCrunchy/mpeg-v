@@ -230,9 +230,11 @@ export function useDiscordWorkspace() {
    * Asks people into this Activity with Discord's own dialogs: an invite to
    * the channel in a server, and a link that launches the Activity in a
    * private chat or where the person may not invite. Resolves with a sentence
-   * to show when neither could be opened, and with nothing otherwise.
+   * to show when neither could be opened, and with nothing otherwise. `room`
+   * is an invite code from the server: the link carries it, so whoever follows
+   * the link lands in the room it was sent from.
    */
-  async function invite(): Promise<string> {
+  async function invite(room = ""): Promise<string> {
     if (!held.sdk || !connected.value) return "Connect to Discord first.";
     if (held.sdk.guildId) {
       try {
@@ -241,7 +243,10 @@ export function useDiscordWorkspace() {
       } catch { /* Not allowed to invite here. A link still works. */ }
     }
     try {
-      await held.sdk.commands.shareLink({ message: "Join me in MPEG-V." });
+      await held.sdk.commands.shareLink({
+        message: "Join me in MPEG-V.",
+        ...(room ? { custom_id: room } : {}),
+      });
       return "";
     } catch {
       return "Inviting did not work here. Run /activity with invite in chat instead.";

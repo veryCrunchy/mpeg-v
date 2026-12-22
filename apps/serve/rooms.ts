@@ -97,6 +97,23 @@ export class RoomStore {
     this.keep(entry, token, now);
     entry.people.set(userId, { at: now, expiresAt: now + ROOM_WAITING_MS });
   }
+  /**
+   * The website: someone already in this room asked this person in, with an
+   * invite that opened their own Activity. It counts like a Join pressed in
+   * chat. Someone who is in the room already is left as they are.
+   */
+  invite(id: string, userId: string, now = Date.now()) {
+    this.sweep(now);
+    const entry = this.rooms.get(id);
+    if (entry?.ended) throw new HttpError(410, over);
+    if (!entry?.record) throw new HttpError(403, notAllowed);
+    if (!entry.people.has(userId)) {
+      entry.people.set(userId, { at: now, expiresAt: now + ROOM_WAITING_MS });
+    }
+    entry.touchedAt = now;
+    const { kind, name } = entry.record;
+    return { id, kind, ...(name ? { name } : {}) };
+  }
   /** Takes back a Join that never reached the Activity. */
   withdraw(id: string, userId: string) {
     const entry = this.rooms.get(id);
@@ -188,6 +205,7 @@ const instance = (body: unknown) => {
  *   DELETE /rooms/{message}/people/{user}   the bot: the launch failed
  *   POST   /rooms/{message}/people/{user}   the website: entering, { instanceId }
  *   POST   /rooms/waiting/{user}            the website: which room to show, { instanceId }
+ *   POST   /rooms/{message}/invited/{user}  the website: asked in by someone in the room
  *   GET    /rooms/{message}                 the website: ended, and tokens to save with
  *   POST   /rooms/{message}/end             the bot: End was pressed, { token? }
  */
@@ -209,10 +227,16 @@ export async function handleRooms(
       return Response.json({ room: room ?? null }, { headers });
     }
     const match = path.match(
-      /^\/rooms\/([1-9]\d{0,19})(?:\/(end)|\/people\/([1-9]\d{0,19}))?$/,
+      /^\/rooms\/([1-9]\d{0,19})(?:\/(end)|\/(people|invited)\/([1-9]\d{0,19}))?$/,
     );
     if (!match) throw new HttpError(404, "Not found.");
-    const id = match[1]!, userId = match[3];
+    const id = match[1]!, userId = match[4];
+    if (match[3] === "invited") {
+      if (req.method !== "POST") throw new HttpError(405, "Unsupported method.");
+      if (!validDiscordId(userId)) throw new HttpError(400, "Invalid user.");
+      await assertAllowed({ userId }, getBlocks);
+      return Response.json({ room: store.invite(id, userId) }, { headers });
+    }
     if (match[2]) {
       if (req.method !== "POST") throw new HttpError(405, "Unsupported method.");
       const token = (await readJson(req))?.token;

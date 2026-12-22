@@ -1,19 +1,36 @@
 import type { TogetherTicket } from "./useTogetherRoom";
+import { INVITE_ENDED } from "~/utils/together/protocol";
 
 /**
  * The ticket request for the Activity this page runs in. `api` is the
  * signed-in request helper of `useDiscordWorkspace`; the instance comes from
- * the launch query Discord opened the Activity with.
+ * the launch query Discord opened the Activity with. `invite` is the code of
+ * an invite into another Activity's shared room, for someone who came in
+ * through one; once that room is gone, `ended` is told and this Activity's
+ * own room opens.
  */
 export function useTogetherTicket(
   api: (path: string, method?: string, body?: unknown) => Promise<unknown>,
   instanceId?: string,
+  invite?: { code: () => string; ended: () => void },
 ): TogetherTicket {
   const route = useRoute();
-  return () =>
+  const ask = (code?: string) =>
     api("/api/together/ticket", "POST", {
       instanceId: instanceId ?? String(route.query.instance_id ?? ""),
+      ...(code ? { invite: code } : {}),
     }) as Promise<{ ticket: string; path: string }>;
+  return async () => {
+    const code = invite?.code();
+    if (!code) return ask();
+    try {
+      return await ask(code);
+    } catch (error) {
+      if ((error as Error).message !== INVITE_ENDED) throw error;
+      invite!.ended();
+      return ask();
+    }
+  };
 }
 
 /**
@@ -73,6 +90,15 @@ export function useMessageRoom(
 ) {
   const route = useRoute();
   const room = shallowRef<{ id: string; kind: "board" | "doc"; name: string } | null>(null);
+  /**
+   * Set when the plain shared room is where this person should be on arrival:
+   * others are in it, or an invite link led here. `invite` is the code of a
+   * room that belongs to another Activity.
+   */
+  const shared = shallowRef<{ invite?: string } | null>(null);
+  // The code of the invite link this Activity was opened from, until it is used.
+  let invite = typeof route.query.custom_id === "string" ? route.query.custom_id : "";
+  let arrived = false;
   /** Counts up each time the room has to be mounted afresh. */
   const opening = ref(0);
   /** True when that was because the server opened it again from its last save. */
@@ -85,8 +111,16 @@ export function useMessageRoom(
     try {
       const answer = await workspace.api("/api/together/waiting", "POST", {
         instanceId: instanceId(),
+        ...(invite ? { invite } : {}),
       });
+      invite = "";
       const next = answer?.room;
+      // Only on the way in. Later looks do not pull someone out of what they are doing.
+      if (!arrived && !next && answer?.shared) {
+        const code = answer.shared.invite;
+        shared.value = { ...(typeof code === "string" ? { invite: code } : {}) };
+      }
+      arrived = true;
       if (next && next.id !== room.value?.id) {
         reopened.value = false;
         opening.value++;
@@ -118,5 +152,5 @@ export function useMessageRoom(
     document.removeEventListener("visibilitychange", seen);
     window.removeEventListener("focus", seen);
   });
-  return { room, ticket, reset, opening, reopened };
+  return { room, shared, ticket, reset, opening, reopened };
 }

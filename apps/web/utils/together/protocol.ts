@@ -238,6 +238,8 @@ export function readFrame(data: Uint8Array): Incoming {
   }
 }
 
+/** What the server says when an invite's room is gone. The Activity then opens its own room. */
+export const INVITE_ENDED = "This invite has ended.";
 /** The room a Discord Activity instance shares. */
 export const activityRoom = (instanceId: string) => `d:${instanceId}`;
 /** A room opened by name, only where the server allows it for testing. */

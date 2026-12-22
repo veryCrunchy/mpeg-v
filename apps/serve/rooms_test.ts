@@ -87,6 +87,46 @@ Deno.test("people in the same Activity as someone in a room may follow them in",
   assert.equal(store.waiting("103", "call", 10 * ROOM_ENTERED_MS), undefined);
 });
 
+Deno.test("an invite lets someone into a room from an Activity of their own", async () => {
+  const store = new RoomStore();
+  store.join("900", "100", input({ name: "Plan" }), 0);
+  store.enter("900", "100", "call", 1);
+  // Not by being in some other Activity alone.
+  assert.throws(() => store.enter("900", "102", "elsewhere", 2), /Press Join/);
+  assert.deepEqual(store.invite("900", "102", 3), { id: "900", kind: "board", name: "Plan" });
+  assert.deepEqual(store.waiting("102", "elsewhere", 4), { id: "900", kind: "board", name: "Plan" });
+  assert.equal(store.enter("900", "102", "elsewhere", 5).id, "900");
+  // Asked again while in the room: nothing about them changes.
+  store.invite("900", "102", 6);
+  assert.throws(() => store.enter("900", "102", "a-third", 7), /Press Join/);
+  assert.equal(store.enter("900", "102", "elsewhere", 8).id, "900");
+  // A room nobody noted, and one that was ended, take no invites.
+  assert.throws(() => store.invite("901", "102", 9), /Press Join/);
+  store.end("900", undefined, 10);
+  assert.throws(() => store.invite("900", "103", 11), /ended in chat/);
+
+  const routed = new RoomStore();
+  routed.join("900", "100", input(), Date.now());
+  const preferences = new PreferencesStore(":memory:");
+  try {
+    await addBlock(preferences, "user", "104", "spam");
+    const ask = (user: string, method = "POST", allowed = true) =>
+      handleRooms(
+        new Request(`http://worker.internal/rooms/900/invited/${user}`, { method }),
+        routed,
+        () => allowed,
+        () => preferences,
+      );
+    assert.equal((await ask("102", "POST", false)).status, 401);
+    assert.equal((await ask("102", "GET")).status, 405);
+    assert.equal((await ask("104")).status, 403);
+    const answer = await ask("102");
+    assert.deepEqual(await answer.json(), { room: { id: "900", kind: "board" } });
+  } finally {
+    preferences.close();
+  }
+});
+
 Deno.test("a Join after a restart notes the room again from its message, and keeps what was known", () => {
   const store = new RoomStore();
   store.join("900", "100", input({ name: "Plan", token: token("a"), started: true }), 0);

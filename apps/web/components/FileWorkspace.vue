@@ -402,7 +402,12 @@ const locked = computed(() => busy.value || packing.value || sharing.value);
 // Inside Discord, settings open in place, so the tools and the files in them stay as they are.
 const view = ref<"tools" | "settings" | "room">("tools");
 // The shared room of this call. Once opened it stays connected behind the other views.
-const discordTicket = useTogetherTicket(api);
+// The code of another Activity's shared room, for someone an invite link brought here.
+const invitedRoom = ref("");
+const discordTicket = useTogetherTicket(api, undefined, {
+  code: () => invitedRoom.value,
+  ended: () => (invitedRoom.value = ""),
+});
 // On the website a person picks a name and a room on the way in.
 const guest = shallowRef<{ room: string; name: string }>();
 const guestKey = ref(0);
@@ -423,6 +428,33 @@ watch(messageRoom.room, (joined) => {
   roomOpened.value = true;
   view.value = "room";
 });
+// Arriving where others are already working together: straight into their room.
+watch(messageRoom.shared, (arrival) => {
+  if (!arrival || roomOpened.value || messageRoom.room.value) return;
+  invitedRoom.value = arrival.invite ?? "";
+  roomOpened.value = true;
+  view.value = "room";
+});
+/**
+ * Asks people in from Discord. The link carries a code for the room this
+ * person is in, so whoever follows it joins that room and not an empty one.
+ */
+async function inviteFromDiscord() {
+  const joined = messageRoom.room.value;
+  // Someone who was invited into another Activity's room passes its code on.
+  let code = joined ? "" : invitedRoom.value;
+  if (!code) {
+    try {
+      code = String(
+        (await api("/api/together/invite", "POST", {
+          instanceId: String(route.query.instance_id ?? ""),
+          ...(joined ? { message: joined.id } : {}),
+        }))?.code ?? "",
+      );
+    } catch { /* The invite still opens MPEG-V, only without a room. */ }
+  }
+  return workspace.invite(code);
+}
 const roomName = computed(() => {
   const joined = messageRoom.room.value;
   return joined ? joined.name || (joined.kind === "board" ? "Board" : "Document") : "Shared room";
@@ -433,7 +465,7 @@ async function inviteHere() {
   inviting.value = true;
   try {
     if (!connected.value) await connect();
-    error.value = await workspace.invite();
+    error.value = await inviteFromDiscord();
   } catch (cause) {
     error.value = (cause as Error).message;
   } finally {
@@ -1371,7 +1403,7 @@ onBeforeUnmount(() => {
           :send="inDiscord ? send : undefined"
           :send-limit="inDiscord ? workspace.sendLimit : undefined"
           :files="roomFiles"
-          :invite="inDiscord ? workspace.invite : guest ? copyInvite : undefined"
+          :invite="inDiscord ? inviteFromDiscord : guest ? copyInvite : undefined"
           :reopened="messageRoom.reopened.value"
           @reset="messageRoom.reset()"
         />

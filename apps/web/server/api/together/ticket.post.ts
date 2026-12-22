@@ -9,10 +9,12 @@ import {
   openRoomsAllowed,
   togetherHub,
 } from "../../utils/togetherAccess";
+import { togetherInvites } from "../../utils/togetherInvites";
 import { serviceJson } from "../../utils/service";
 import { testKept, togetherKeeper } from "../../utils/togetherKeeping";
 import {
   activityRoom,
+  INVITE_ENDED,
   keptTestRoom,
   messageRoom,
   openRoom,
@@ -34,6 +36,10 @@ import {
  * the bot when they pressed Join; the browser only says which of its own
  * entries it means. That room is opened from its last save before the ticket
  * is handed out.
+ *
+ * With `invite` the ticket is for the shared room an invite link was sent
+ * from, which belongs to another Activity. The person stays in it only while
+ * still taking part in the Activity they came through themselves.
  */
 export default defineEventHandler(async (event) => {
   setHeader(event, "Cache-Control", "no-store");
@@ -41,6 +47,7 @@ export default defineEventHandler(async (event) => {
   let body: {
     instanceId?: unknown;
     message?: unknown;
+    invite?: unknown;
     room?: unknown;
     name?: unknown;
     keep?: unknown;
@@ -137,6 +144,25 @@ export default defineEventHandler(async (event) => {
       };
     }
     const profile = await discordProfile(user.id, user.authorization);
+    if (body?.invite !== undefined) {
+      const invite = togetherInvites.find(body.invite);
+      // Good while the room it names is still open: an invite is to people, not to an empty room.
+      if (!invite || invite.message || hub.connections(invite.room) === undefined) {
+        throw new TogetherError(410, INVITE_ENDED);
+      }
+      if (invite.room !== activityRoom(instanceId)) {
+        return {
+          ticket: hub.issue(
+            invite.room,
+            profile,
+            true,
+            { origin: "activity", ...(guildId ? { guildId } : {}) },
+            { via: activityRoom(instanceId) },
+          ),
+          path: "/api/together/socket",
+        };
+      }
+    }
     return {
       // A room behind an Activity is only ever entered from that Activity.
       ticket: hub.issue(activityRoom(instanceId), profile, true, {
