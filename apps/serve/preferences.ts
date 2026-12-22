@@ -1,6 +1,11 @@
 import { isAuthorized } from "@mpeg-v/utils";
 import { errorResponse, HttpError, readJson } from "./http.ts";
-import { type PreferencesStore, preferencesStore } from "./preferencesStore.ts";
+import { settingsStore } from "./settings.ts";
+import {
+  patchPreference,
+  resetPreference,
+  type SettingsStore,
+} from "./settingsStore.ts";
 import {
   type PreferenceScope,
   validateAudioVideoPatch,
@@ -8,7 +13,7 @@ import {
 
 export async function handlePreferences(
   req: Request,
-  getStore: () => PreferencesStore = preferencesStore,
+  getStore: () => SettingsStore = settingsStore,
   authorized = isAuthorized,
 ): Promise<Response> {
   // Only trusted bot/web backends may use this internal route. They enforce user ownership and guild permissions.
@@ -44,12 +49,12 @@ export async function handlePreferences(
         }
       }
     }
-    const database = getStore();
+    const store = getStore();
     const result = req.method === "GET"
-      ? database.get(scope, id)
+      ? await store.getPreference(scope, id)
       : req.method === "DELETE"
-      ? database.reset(scope, id, body.revision)
-      : database.patch(scope, id, body.changes, body.revision);
+      ? await resetPreference(store, scope, id, body.revision)
+      : await patchPreference(store, scope, id, body.changes, body.revision);
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return errorResponse(

@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { DatabaseSync } from "node:sqlite";
 import { PreferencesStore } from "./preferencesStore.ts";
 import { handlePreferences } from "./preferences.ts";
+import { resetPreference } from "./settingsStore.ts";
 import { convertAudio } from "./converter.ts";
 import {
   defaultAudioVideo,
@@ -74,13 +75,14 @@ Deno.test("SQLite settings persist across reopen, isolate scopes and protect con
       changed.revision,
     );
     assert.equal(first.resolve("100", "100").color, "#abcdef");
-    first.reset("user", "100", inherited.revision);
+    await resetPreference(first, "user", "100", inherited.revision);
     assert.deepEqual(first.get("user", "100"), { values: {}, revision: null });
     const recreated = first.patch("user", "100", { color: "#ffffff" }, null);
     assert.notEqual(recreated.revision, user.revision);
-    assert.throws(() => second!.reset("user", "100", user.revision), {
-      status: 409,
-    });
+    await assert.rejects(
+      () => resetPreference(second!, "user", "100", user.revision),
+      { status: 409 },
+    );
     assert.deepEqual(first.get("user", "999"), { values: {}, revision: null });
   } finally {
     first?.close();

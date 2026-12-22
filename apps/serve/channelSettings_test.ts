@@ -2,7 +2,8 @@ import { strict as assert } from "node:assert";
 import { DatabaseSync } from "node:sqlite";
 import { PreferencesStore, SCHEMA_VERSION } from "./preferencesStore.ts";
 import { ChannelSettingsStore } from "./channelSettingsStore.ts";
-import { assertAllowed, BlockStore } from "./blockStore.ts";
+import { addBlock, assertAllowed } from "./settingsStore.ts";
+import { recordDeviceToolsByDefault as usual } from "../web/utils/core/metrics.ts";
 import {
   resolveChannelSettings,
   validateGuildChannelChanges,
@@ -215,17 +216,17 @@ Deno.test("private channel settings and block routes require the service token",
       (await (await call(handleBlocks, "blocks")).json()).blocks.length,
       1,
     );
-    assert.throws(() => assertAllowed({ userId: "55" }, () => database), {
-      status: 403,
-      message: /account/,
-    });
-    new BlockStore(database).add("guild", "77", "abuse");
-    assert.throws(
+    await assert.rejects(
+      () => assertAllowed({ userId: "55" }, () => database),
+      { status: 403, message: /account/ },
+    );
+    await addBlock(database, "guild", "77", "abuse");
+    await assert.rejects(
       () => assertAllowed({ userId: "56", guildId: "77" }, () => database),
       { status: 403, message: /server/ },
     );
-    assertAllowed({ userId: "56", guildId: "78" }, () => database);
-    assertAllowed(undefined, () => {
+    await assertAllowed({ userId: "56", guildId: "78" }, () => database);
+    await assertAllowed(undefined, () => {
       throw new Error("storage must not open without an actor");
     });
     assert.equal(
@@ -233,7 +234,7 @@ Deno.test("private channel settings and block routes require the service token",
         .removed,
       true,
     );
-    assertAllowed({ userId: "55" }, () => database);
+    await assertAllowed({ userId: "55" }, () => database);
     assert.equal((await call(handleBlocks, "blocks/role/55")).status, 404);
   } finally {
     database.close();
@@ -260,15 +261,29 @@ function cmsFetch(requests: URL[], posted: unknown[]) {
         count: { id: "5" },
       }];
     } else if (groups[0] === "tool") {
-      data = [{ tool: "audio-to-video", count: { id: "6" } }, {
+      // The time per tool comes with the counts, in the same request.
+      assert.equal(url.searchParams.get("aggregate[sum]"), "conversion_time");
+      data = [{
+        tool: "audio-to-video",
+        count: { id: "5" },
+        sum: { conversion_time: "1900" },
+      }, {
         tool: "pdf",
         count: { id: "1" },
+        sum: { conversion_time: "100" },
+      }, {
+        tool: "together",
+        count: { id: "1" },
+        sum: { conversion_time: "1500" },
       }];
     } else if (groups[0] === "channel_id") {
       assert.equal(url.searchParams.get("filter[channel_id][_nnull]"), "true");
       data = [{ channel_id: "900", count: { id: "4" } }];
     } else if (groups[0] === "audio_format") {
-      data = [{ audio_format: "mp3", count: { id: "7" } }];
+      data = [{ audio_format: "mp3", count: { id: "6" } }, {
+        audio_format: "none",
+        count: { id: "1" },
+      }];
     } else if (groups.length === 3) {
       data = [{
         date_created_year: 2025,
@@ -307,14 +322,19 @@ Deno.test("usage statistics come from CMS aggregates, scoped to the requested ac
     assert.equal(summary.total, 7);
     assert.equal(summary.inputBytes, 7000);
     assert.equal(summary.mediaMs, 120_000);
-    assert.equal(summary.processingMs, 3500);
+    // A visit to a shared room is time spent there, not time spent working.
+    assert.equal(summary.processingMs, 2000);
+    assert.equal(summary.roomMs, 1500);
+    assert.deepEqual(summary.tools.at(-1), { key: "together", count: 1 });
+    // Records that are not about a file name no format.
+    assert.deepEqual(summary.formats, [{ key: "mp3", count: 6 }]);
     assert.equal(summary.members, 3);
     assert.equal(summary.servers, undefined);
     assert.deepEqual(summary.sources.map((item) => item.key), ["auto", "menu"]);
     assert.equal(summary.days.length, 30);
     assert.deepEqual(summary.days.at(-1), { key: "2025-11-05", count: 4 });
     assert.deepEqual(summary.days[0], { key: "2025-10-07", count: 3 });
-    assert.deepEqual(summary.tools[0], { key: "audio-to-video", count: 6 });
+    assert.deepEqual(summary.tools[0], { key: "audio-to-video", count: 5 });
     assert.deepEqual(summary.channels, [{ key: "900", count: 4 }]);
     assert.equal(requests.length, 6);
     for (const url of requests) {
@@ -345,7 +365,7 @@ Deno.test("usage statistics come from CMS aggregates, scoped to the requested ac
     else Deno.env.set("API", previous);
   }
 });
-Deno.test("job records carry whole numbers and no file name, and respect opt-outs", async () => {
+Deno.test("job records carry whole numbers and no file name, and nobody can switch recording off", async () => {
   const previous = Deno.env.get("API");
   Deno.env.set("API", "https://cms.example");
   const database = new PreferencesStore(":memory:");
@@ -366,7 +386,7 @@ Deno.test("job records carry whole numbers and no file name, and respect opt-out
     bitrate: 128000,
   };
   const record = (value: Record<string, unknown>) =>
-    recordJob(value as never, () => database, fetcher);
+    recordJob(value as never, fetcher);
   try {
     assert.equal(inputFormat("no-extension"), "unknown");
     assert.equal(await record(job), true);
@@ -413,17 +433,26 @@ Deno.test("job records carry whole numbers and no file name, and respect opt-out
     const options = new MetricOptionsStore(database);
     assert.deepEqual(options.get("user", "100"), {
       public: false,
-      recording: true,
+      deviceTools: usual,
     });
-    options.patch("user", "100", { recording: false });
-    assert.equal(await record(job), false);
-    options.patch("user", "100", { recording: true });
-    options.patch("guild", "200", { recording: false, public: true });
-    assert.equal(await record(job), false);
-    assert.equal(await record({ ...job, guildId: "201" }), true);
+    // Rows written while recording could be turned off still open, and change
+    // nothing: the old choice is ignored and the job is recorded.
+    database.database.exec(
+      "INSERT INTO metrics_options(scope,owner_id,public,recording) VALUES('user','100',0,0),('guild','200',1,0)",
+    );
+    assert.deepEqual(options.get("user", "100"), {
+      public: false,
+      deviceTools: usual,
+    });
+    assert.deepEqual(await database.getStatsOptions("guild", "200"), {
+      public: true,
+      deviceTools: false,
+    });
+    assert.equal(await record(job), true);
     assert.equal(posted.length, 3);
     assert.throws(() => options.patch("user", "100", { public: "yes" }));
     assert.throws(() => options.patch("user", "100", { other: true }));
+    assert.throws(() => options.patch("user", "100", { recording: false }));
 
     const call = (path: string, method = "GET", body?: unknown) =>
       handleMetrics(
@@ -444,20 +473,27 @@ Deno.test("job records carry whole numbers and no file name, and respect opt-out
       401,
     );
     assert.deepEqual(await (await call("guild/200?options=1")).json(), {
-      options: { public: true, recording: false },
+      options: { public: true, deviceTools: false },
     });
     assert.deepEqual(
       await (await call("user/100", "PATCH", { options: { public: true } }))
         .json(),
-      { options: { public: true, recording: true } },
+      { options: { public: true, deviceTools: usual } },
     );
+    // Recording is no longer an option anyone can send.
+    const refused = await call("user/100", "PATCH", {
+      options: { recording: false },
+    });
+    assert.equal(refused.status, 400);
+    assert.equal((await refused.json()).error, "Unknown stats option.");
+    assert.equal(await record(job), true);
     assert.equal(
       (await call("user/100", "PATCH", { options: { public: 1 } })).status,
       400,
     );
     const view = await (await call("user/4242")).json();
     assert.equal(view.summary.total, 7);
-    assert.deepEqual(view.options, { public: false, recording: true });
+    assert.deepEqual(view.options, { public: false, deviceTools: usual });
     assert.equal((await call("global", "PATCH", {})).status, 405);
     assert.equal((await call("role/1")).status, 404);
   } finally {

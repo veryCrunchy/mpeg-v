@@ -1,7 +1,13 @@
 import type { TableNames, TableSchemas } from "@mpeg-v/types";
 import { BoostTierFileLimit } from "@mpeg-v/types";
 const token = Deno.env.get("API_TOKEN")?.trim();
+/** What the bot and the website's server show the worker, and what the worker checks. */
 export const Authorization = token ? `Bearer ${token}` : "";
+// The CMS has a token of its own. Where CMS_TOKEN is not set, API_TOKEN is
+// shown to the CMS as well, as it was when one secret did both jobs.
+const cmsToken = Deno.env.get("CMS_TOKEN")?.trim() || token;
+/** What is shown to the CMS. */
+export const CmsAuthorization = cmsToken ? `Bearer ${cmsToken}` : "";
 
 export function isAuthorized(req: Request): boolean {
   return Boolean(Authorization) &&
@@ -16,7 +22,7 @@ export async function createItem<T extends TableNames>(
     const response = await fetch(`${Deno.env.get("API")}/items/${item}`, {
       method: "POST",
       headers: {
-        Authorization,
+        Authorization: CmsAuthorization,
         Accept: "application/json",
         "Content-Type": "application/json",
       },
@@ -40,7 +46,7 @@ export async function updateItem<T extends TableNames>(
     const response = await fetch(`${Deno.env.get("API")}/items/${item}/${id}`, {
       method: "PATCH",
       headers: {
-        Authorization,
+        Authorization: CmsAuthorization,
         Accept: "application/json",
         "Content-Type": "application/json",
       },
