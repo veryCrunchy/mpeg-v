@@ -1,6 +1,9 @@
-export function pageSelection(value: string, count: number) {
-  if (!Number.isInteger(count) || count < 1 || count > 200)
-    throw new Error("Choose a PDF with 1 to 200 pages.");
+import { LimitError } from "./tools.ts";
+
+/** `max` bounds both the pages in the PDF and the pages picked from it. */
+export function pageSelection(value: string, count: number, max = 200) {
+  if (!Number.isInteger(count) || count < 1 || count > max)
+    throw new LimitError(`Choose a PDF with 1 to ${max} pages.`, "pages");
   if (!value.trim()) return Array.from({ length: count }, (_, index) => index);
   const result: number[] = [];
   for (const token of value.split(",")) {
@@ -13,8 +16,8 @@ export function pageSelection(value: string, count: number) {
       throw new Error(
         `Page numbers must be between 1 and ${count}, with ranges in ascending order.`,
       );
-    if (result.length + end - start + 1 > 200)
-      throw new Error("Select no more than 200 pages.");
+    if (result.length + end - start + 1 > max)
+      throw new LimitError(`Select no more than ${max} pages.`, "pages");
     for (let page = start; page <= end; page++) result.push(page - 1);
   }
   return result;

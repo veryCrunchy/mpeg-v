@@ -1,0 +1,91 @@
+/* Text written or read in the page: a box with line numbers, and a line of facts under it. */
+.text-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.text-pane-box {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+.text-pane-box:has(.text-pane-area:focus-visible) {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+.text-pane-lines {
+  /* Its own length must not set the height of the box: it scrolls along with the text. */
+  contain: size;
+  box-sizing: content-box;
+  margin: 0;
+  padding: 12px 8px 48px 10px;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  color: var(--dim);
+  font: 13px/1.55 var(--mono);
+  text-align: right;
+  user-select: none;
+}
+.text-pane-area {
+  grid-column: 2;
+  width: 100%;
+  min-height: 320px;
+  padding: 12px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: 13px/1.55 var(--mono);
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+  tab-size: 2;
+}
+.text-pane-area:focus-visible {
+  outline: 0;
+}
+.text-pane-area.wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.text-pane-area::placeholder {
+  color: var(--dim);
+}
+.text-pane-shown .text-pane-area {
+  min-height: 0;
+  max-height: 70vh;
+}
+.text-pane-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-top: 8px;
+  color: var(--dim);
+  font-size: 13px;
+}
+.text-pane-count {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+.text-pane-note {
+  margin-right: 8px;
+}
+.text-pane-foot .icon-button[aria-pressed="true"] {
+  background: var(--raised-2);
+  color: var(--cream);
+}
+.text-entry .text-pane {
+  flex: 1;
+}
+.text-preview {
+  grid-column: 1 / -1;
+}
+.stage > .text-preview {
+  flex: 1;
+}

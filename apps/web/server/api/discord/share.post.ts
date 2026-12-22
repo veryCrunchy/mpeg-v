@@ -1,5 +1,6 @@
 import { readBoundedBody, withUserJob, mediaType } from "../../utils/files";
 import { discordIdentity } from "../../utils/discord";
+import { recordAction } from "../../utils/usage";
 
 export default defineEventHandler(async (event) => {
   const user = await discordIdentity(event);
@@ -13,6 +14,7 @@ export default defineEventHandler(async (event) => {
         statusMessage: "Choose a converted image or MP4 to share.",
       });
     const extension = type === "image/jpeg" ? "jpg" : type.split("/")[1];
+    const started = Date.now();
     const form = new FormData();
     form.append(
       "file",
@@ -28,21 +30,37 @@ export default defineEventHandler(async (event) => {
         signal: AbortSignal.timeout(30_000),
       },
     );
-    if (!response.ok)
+    // Failures answer 503, not 502: the proxies in front of this site replace
+    // a 502 with their own page, and the message below would never arrive.
+    if (!response.ok) {
+      console.warn(`Discord refused a shared file with status ${response.status}.`);
       throw createError({
-        statusCode: response.status === 413 ? 413 : 502,
+        statusCode: response.status === 413 ? 413 : 503,
         statusMessage:
           "Discord could not accept this file. Try a smaller file or download it.",
       });
-    const attachment = await response.json();
-    if (
-      typeof attachment.url !== "string" ||
-      !attachment.url.startsWith("https://cdn.discordapp.com/")
-    )
+    }
+    // Discord answers { attachment: { url } }.
+    const answer = await response.json().catch(() => null);
+    const url = answer?.attachment?.url ?? answer?.url;
+    if (typeof url !== "string" || !url.startsWith("https://cdn.discordapp.com/")) {
+      console.warn("Discord accepted a shared file but sent no usable address.");
       throw createError({
-        statusCode: 502,
+        statusCode: 503,
         statusMessage: "Discord did not return a shareable file.",
       });
-    return { url: attachment.url };
+    }
+    // Counted like a job the bot ran: the kind of file and its size, no name.
+    void recordAction(config, {
+      tool: "send",
+      userId: user.id,
+      // Discord's share dialog only exists inside an Activity.
+      origin: "activity",
+      format: extension,
+      milliseconds: Date.now() - started,
+      inputSize: bytes.length,
+      outputSize: bytes.length,
+    });
+    return { url };
   });
 });

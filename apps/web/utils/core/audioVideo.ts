@@ -1,6 +1,6 @@
 export const visualizationStyles = ["wave", "filled", "dots", "bars"] as const;
 export const videoSizes = {
-  compact: [250, 100],
+  compact: [500, 100],
   standard: [500, 200],
   wide: [960, 360],
 } as const;
@@ -87,18 +87,64 @@ export function resolveAudioVideo(
 export function validDiscordId(value: unknown): value is string {
   return typeof value === "string" && /^[1-9]\d{0,19}$/.test(value);
 }
-/** Every interpolated value is validated; no caller can supply raw FFmpeg expressions. */
+/** BT.601 video-range Y, Cb and Cr of a validated #rrggbb colour. */
+function videoColor(hex: string): [number, number, number] {
+  const [r, g, b] = [1, 3, 5].map((index) =>
+    parseInt(hex.slice(index, index + 2), 16) / 255
+  ) as [number, number, number];
+  return [
+    16 + 65.481 * r + 128.553 * g + 24.966 * b,
+    128 - 37.797 * r - 74.203 * g + 112 * b,
+    128 + 112 * r - 93.786 * g - 18.214 * b,
+  ];
+}
+/**
+ * Every interpolated value is validated; no caller can supply raw FFmpeg expressions.
+ * The picture follows a level-normalised copy of the sound so quiet files still fill
+ * the frame. The audio that is encoded is mapped separately and stays untouched.
+ * Each look is drawn as a grey mask and tinted once at the end, which keeps the
+ * work per frame small enough for the in-browser encoder.
+ */
 export function visualizationFilter(
   value: Partial<AudioVideoSettings> = {},
 ): string {
   const settings = resolveAudioVideo(value);
   const [width, height] = videoSizes[settings.size];
-  const color = `0x${settings.color.slice(1)}`,
-    background = `0x${settings.background.slice(1)}`;
-  const visual = settings.visualization === "bars"
-    ? `showfreqs=s=${width}x${height}:mode=bar:ascale=sqrt:fscale=log:win_size=1024:rate=${settings.fps}:colors=${color}`
-    : `showwaves=s=${width}x${height}:mode=${
-      { wave: "p2p", filled: "cline", dots: "point" }[settings.visualization]
-    }:draw=full:rate=${settings.fps}:colors=${color}`;
-  return `color=c=${background}:s=${width}x${height}:r=${settings.fps}[base];[0:a:0]aformat=channel_layouts=mono,${visual},format=rgba[fg];[base][fg]overlay=shortest=1:format=auto,format=yuv420p[v]`;
+  const { fps, visualization } = settings;
+  // A slow pass sets the overall level, a quick one lifts the softer moments.
+  const level =
+    "dynaudnorm=f=500:g=11:p=0.9:m=40:b=1,dynaudnorm=f=100:g=3:p=0.9:m=8:b=1";
+  // Square cells for the two blocky looks; every size divides evenly.
+  const cell = settings.size === "wide" ? 12 : 10;
+  const columns = width / cell;
+  // The grid is drawn in video black, which is not quite zero in a grey mask.
+  const solid = "lut=y='255*gt(val,127)'";
+  let mask: string;
+  if (visualization === "bars") {
+    // FFmpeg 5 cannot raise the floor of the log scale, so the full 120 dB is
+    // drawn at twice the height and only the 60 dB below -8 dB are kept.
+    const top = Math.round(height * 2 * 8 / 120);
+    mask =
+      `aresample=16000,${level},showfreqs=s=${columns}x${height * 2}:mode=bar:ascale=log:fscale=log:win_size=512:rate=${fps}:averaging=2:colors=white,extractplanes=r,crop=${columns}:${height}:0:${top},scale=${width}:${height}:flags=neighbor,drawgrid=x=-1:y=-2:w=${cell}:h=${height + 2}:t=2:c=black,${solid}`;
+  } else if (visualization === "dots") {
+    // One sample per column across roughly 20 ms keeps the trace a readable
+    // line at every frame rate instead of a scatter.
+    const step = Math.round(45 / fps), rate = columns * fps * step;
+    mask =
+      `lowpass=f=${Math.round(rate / 6)},aresample=${rate},${level},showwaves=s=${columns}x${height / cell}:mode=p2p:n=1:draw=full:colors=white,format=gray,framestep=${step},scale=${width}:${height}:flags=neighbor,drawgrid=x=-1:y=-1:w=${cell}:h=${cell}:t=2:c=black,${solid}`;
+  } else {
+    // Drawn at twice the size and scaled down for smooth edges. The line is
+    // then widened; the filled shape is already solid.
+    const draw = visualization === "wave"
+      ? ["p2p", ",gblur=sigma=1:steps=1,lut=y='min(255,val*4.5)'"]
+      : ["cline", ""];
+    mask =
+      `lowpass=f=${40 * fps},aresample=${width * 2 * fps},${level},showwaves=s=${width * 2}x${height * 2}:mode=${draw[0]}:n=1:draw=full:colors=white,format=gray,scale=${width}:${height}:flags=area${draw[1]}`;
+  }
+  const from = videoColor(settings.background), to = videoColor(settings.color);
+  const [y, u, v] = from.map((start, index) =>
+    `'${start.toFixed(2)}+val*(${((to[index]! - start) / 255).toFixed(5)})'`
+  );
+  const half = `scale=${width / 2}:${height / 2}:flags=area`;
+  return `[0:a:0]aformat=channel_layouts=mono,${mask},split[luma][chroma];[chroma]${half},split[cb][cr];[luma][cb][cr]mergeplanes=0x001020:yuv420p,lutyuv=y=${y}:u=${u}:v=${v}[v]`;
 }

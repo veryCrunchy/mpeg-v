@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { guildAccess, manageableGuilds } from "../server/utils/guildAccess";
+import { guildAccess, joinedGuilds, manageableGuilds } from "../server/utils/guildAccess";
 import { serviceJson } from "../server/utils/service";
 import {
   resolveChannelSettings,
@@ -149,16 +149,20 @@ test("server access fails closed when the bot, the member or the token is missin
 test("the server picker lists only servers the person can manage", async () => {
   const fetcher = (async () =>
     Response.json([
-      { id: "3", name: "Zeta", permissions: "32" },
+      { id: "3", name: "Zeta", permissions: "32", icon: "ab".repeat(16) },
       { id: "4", name: "Member only", permissions: "1024" },
       { id: "5", name: "Alpha", owner: true, permissions: "0" },
-      { id: "6", name: "Admin", permissions: "8" },
+      { id: "6", name: "Admin", permissions: "8", icon: "../not-a-hash" },
       { id: "bad", name: "Invalid", permissions: "8" },
     ])) as typeof fetch;
   assert.deepEqual(await manageableGuilds("Bearer synthetic", fetcher), [
-    { id: "6", name: "Admin" },
-    { id: "5", name: "Alpha" },
-    { id: "3", name: "Zeta" },
+    { id: "6", name: "Admin", icon: null },
+    { id: "5", name: "Alpha", icon: null },
+    {
+      id: "3",
+      name: "Zeta",
+      icon: `https://cdn.discordapp.com/icons/3/${"ab".repeat(16)}.webp?size=64`,
+    },
   ]);
   await assert.rejects(
     () =>
@@ -168,6 +172,38 @@ test("the server picker lists only servers the person can manage", async () => {
       ),
     { statusCode: 403 },
   );
+});
+test("the server list keeps only servers the bot has joined", async () => {
+  const asked: string[] = [];
+  const status: Record<string, number> = { "701": 200, "702": 404, "703": 403, "704": 503 };
+  const fetcher = (async (url: string, init?: RequestInit) => {
+    const id = new URL(url).pathname.split("/").pop()!;
+    asked.push(id);
+    assert.equal(
+      new Headers(init?.headers).get("Authorization"),
+      "Bot synthetic-bot-token",
+    );
+    return status[id] === 200
+      ? Response.json({ id })
+      : new Response(null, { status: status[id] });
+  }) as typeof fetch;
+  const guilds = ["701", "702", "703", "704"].map((id) => ({ id }));
+  const ids = async (now: number) =>
+    (await joinedGuilds("synthetic-bot-token", guilds, fetcher, now)).map((item) => item.id);
+  // An unclear answer (704) keeps the server listed.
+  assert.deepEqual(await ids(1_000), ["701", "704"]);
+  assert.deepEqual(asked.sort(), ["701", "702", "703", "704"]);
+  // Clear answers are remembered; the unclear one is asked again.
+  asked.length = 0;
+  assert.deepEqual(await ids(2_000), ["701", "704"]);
+  assert.deepEqual(asked, ["704"]);
+  // A missing server is checked again after a minute, in case the bot was added.
+  asked.length = 0;
+  status["702"] = 200;
+  assert.deepEqual(await ids(70_000), ["701", "702", "704"]);
+  assert.deepEqual(asked.sort(), ["702", "703", "704"]);
+  // Without a bot token nothing can be checked, so nothing is hidden.
+  assert.deepEqual(await joinedGuilds("", guilds, fetcher), guilds);
 });
 test("worker replies pass on client messages and hide internal failures", async () => {
   const reply = (status: number, body?: unknown) =>

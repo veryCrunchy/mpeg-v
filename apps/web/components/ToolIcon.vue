@@ -1,43 +1,45 @@
 <script setup lang="ts">
-defineProps<{ kind?: string }>();
+// Interface icons come from Lucide (ISC) and the Discord logo from Simple
+// Icons (CC0). Add new icons from those sets rather than drawing paths here.
+import {
+  ArrowRight,
+  AudioLines,
+  CodeXml,
+  FileArchive,
+  FileText,
+  Image,
+  Lock,
+  Menu,
+  Monitor,
+  SquarePlay,
+  Upload,
+  User,
+  X,
+} from "lucide-vue-next";
+// Only this one file is bundled, not the whole logo collection.
+import discordLogo from "simple-icons/icons/discord.svg?raw";
+const discordPath = discordLogo.match(/ d="([^"]+)"/)?.[1] ?? "";
+const props = defineProps<{ kind?: string }>();
+const icons: Record<string, typeof ArrowRight> = {
+  archive: FileArchive,
+  arrow: ArrowRight,
+  audio: AudioLines,
+  close: X,
+  code: CodeXml,
+  device: Monitor,
+  file: FileText,
+  image: Image,
+  lock: Lock,
+  menu: Menu,
+  person: User,
+  upload: Upload,
+  video: SquarePlay,
+};
+const icon = computed(() => (props.kind ? icons[props.kind] : undefined));
 </script>
 <template>
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.6"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <template v-if="kind === 'audio'">
-      <path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4" />
-    </template>
-    <template v-else-if="kind === 'image'">
-      <rect x="3" y="3" width="18" height="18" rx="3" />
-      <circle cx="8" cy="8" r="1" />
-      <path d="m3 17 6-6 4 4 3-3 5 5" />
-    </template>
-    <template v-else-if="kind === 'video'">
-      <rect x="3" y="4" width="18" height="16" rx="3" />
-      <path d="m10 8 6 4-6 4z" />
-    </template>
-    <template v-else-if="kind === 'archive'">
-      <rect x="4" y="3" width="16" height="18" rx="2" />
-      <path d="M10 3v3h4v3h-4v3h4v3h-4v3h4" />
-    </template>
-    <template v-else-if="kind === 'arrow'">
-      <path d="M5 12h14m-6-6 6 6-6 6" />
-    </template>
-    <template v-else-if="kind === 'file'">
-      <path
-        d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zm0 0v6h6M8 14h8m-8 3h5"
-      />
-    </template>
-    <template v-else>
-      <path d="M6 7c4-2 8-2 12 0l3 11-5 2-1-2H9l-1 2-5-2z" />
-      <path d="M8 12v2m8-2v2" />
-    </template>
+  <component :is="icon" v-if="icon" :stroke-width="1.75" aria-hidden="true" />
+  <svg v-else viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path :d="discordPath" />
   </svg>
 </template>

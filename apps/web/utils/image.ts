@@ -14,13 +14,16 @@ export function fitDimensions(width: number, height: number, maxEdge: number) {
   };
 }
 export { outputName } from "./core/filenames.ts";
+import { blankEdit, validEdit, type ImageEdit } from "./imageEdit";
+import { renderEdit } from "./imageRender";
 export async function convertImage(
   file: File,
   format: ImageFormat,
   maxEdge: number,
   quality: number,
-  rotation = 0,
-  flip: "none" | "horizontal" | "vertical" = "none",
+  edit: ImageEdit = blankEdit(),
+  /** A decoded copy the caller already holds and keeps; otherwise the file is decoded here. */
+  decoded?: ImageBitmap,
 ) {
   if (!/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(file.name))
     throw new Error("Choose a PNG, JPEG, WebP, GIF, AVIF or BMP image.");
@@ -29,43 +32,25 @@ export async function convertImage(
     !Number.isFinite(quality) ||
     quality < 10 ||
     quality > 100 ||
-    ![0, 90, 180, 270].includes(rotation) ||
-    !["none", "horizontal", "vertical"].includes(flip)
+    !Number.isFinite(maxEdge) ||
+    maxEdge < 0 ||
+    !validEdit(edit)
   )
     throw new Error("Choose valid image settings.");
-  if (file.size > 25 * 1024 * 1024)
-    throw new Error("Choose an image smaller than 25 MiB.");
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(file);
+    bitmap = decoded ?? await createImageBitmap(file);
   } catch {
     throw new Error(
       "This browser cannot read that image. Try PNG, JPEG or WebP.",
     );
   }
   try {
-    if (bitmap.width * bitmap.height > 24_000_000)
-      throw new Error("Choose an image with fewer than 24 million pixels.");
-    const size = fitDimensions(bitmap.width, bitmap.height, maxEdge);
-    const canvas = document.createElement("canvas");
-    canvas.width = rotation % 180 ? size.height : size.width;
-    canvas.height = rotation % 180 ? size.width : size.height;
-    const context = canvas.getContext("2d");
-    if (!context)
-      throw new Error("Image tools are unavailable in this browser.");
-    if (format === "image/jpeg") {
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-    }
-    context.translate(canvas.width / 2, canvas.height / 2);
-    context.scale(flip === "horizontal" ? -1 : 1, flip === "vertical" ? -1 : 1);
-    context.rotate((rotation * Math.PI) / 180);
-    context.drawImage(
+    const canvas = renderEdit(
       bitmap,
-      -size.width / 2,
-      -size.height / 2,
-      size.width,
-      size.height,
+      edit,
+      maxEdge,
+      format === "image/jpeg" ? "#ffffff" : undefined,
     );
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(
@@ -85,6 +70,6 @@ export async function convertImage(
     canvas.width = canvas.height = 0;
     return result;
   } finally {
-    bitmap.close();
+    if (!decoded) bitmap.close();
   }
 }

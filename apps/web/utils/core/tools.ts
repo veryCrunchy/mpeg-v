@@ -101,33 +101,77 @@ export interface LocalResult {
   detail?: string;
   preview?: string;
 }
+/** Which bound a job passed, so each caller can explain it in its own words. */
+export type LimitKind =
+  | "files"
+  | "empty"
+  | "fileBytes"
+  | "totalBytes"
+  | "resultBytes"
+  | "entries"
+  | "pages";
+export class LimitError extends Error {
+  limit: LimitKind;
+  /** The file that passed the bound, when it was one file. */
+  file?: string;
+  constructor(message: string, limit: LimitKind, file?: string) {
+    super(message);
+    this.limit = limit;
+    this.file = file;
+  }
+}
+export interface FileLimits {
+  /** Most files in one job, for tools that take several. */
+  files: number;
+  /** Most files in a bundle of results, and in an archive being unpacked. */
+  entries: number;
+  /** Most pages in one PDF, and in one selection of pages. */
+  pages: number;
+  /** Largest single input in bytes. */
+  fileBytes: (tool: ToolId) => number;
+  /** Largest job and largest result in bytes. */
+  totalBytes: number;
+}
+/** The bounds for jobs a server runs on someone's behalf. */
+export const serviceLimits: FileLimits = {
+  files: 20,
+  entries: 200,
+  pages: 200,
+  fileBytes: (tool) =>
+    tool === "text"
+      ? 10 * 1024 * 1024
+      : ["image", "pdf"].includes(tool)
+        ? 25 * 1024 * 1024
+        : MAX_TOTAL_BYTES,
+  totalBytes: MAX_TOTAL_BYTES,
+};
+const mib = (bytes: number) => Math.floor(bytes / 1024 / 1024);
 export function validateFiles(
   files: File[],
   tool: ToolId,
   pdfMode: PdfMode = "merge",
   archiveMode: ArchiveMode = "create",
+  limits: FileLimits = serviceLimits,
 ) {
   const multiple = allowsMultiple(tool, pdfMode, archiveMode);
-  if (!files.length || files.length > (multiple ? 20 : 1))
-    throw new Error(
+  if (!files.length || files.length > (multiple ? limits.files : 1))
+    throw new LimitError(
       multiple
-        ? "Choose between 1 and 20 files."
+        ? `Choose between 1 and ${limits.files} files.`
         : "Choose one file for this tool.",
+      "files",
     );
   let total = 0;
   for (const file of files) {
-    const limit =
-      tool === "text"
-        ? 10 * 1024 * 1024
-        : ["image", "pdf"].includes(tool)
-          ? 25 * 1024 * 1024
-          : MAX_TOTAL_BYTES;
+    const limit = limits.fileBytes(tool);
     if (
       (!file.size && !["zip", "text", "hash"].includes(tool)) ||
       file.size > limit
     )
-      throw new Error(
+      throw new LimitError(
         `Each file must be between 1 byte and ${limit / 1024 / 1024} MiB.`,
+        file.size ? "fileBytes" : "empty",
+        file.name,
       );
     total += file.size;
     const accepted =
@@ -149,8 +193,11 @@ export function validateFiles(
     if (!accepted)
       throw new Error(`“${file.name}” is not a supported input for this tool.`);
   }
-  if (total > MAX_TOTAL_BYTES)
-    throw new Error("Choose files totaling no more than 100 MiB.");
+  if (total > limits.totalBytes)
+    throw new LimitError(
+      `Choose files totaling no more than ${mib(limits.totalBytes)} MiB.`,
+      "totalBytes",
+    );
 }
 
 export function uniqueNames(names: string[]) {

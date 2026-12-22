@@ -5,8 +5,8 @@ useHead({ title: "MPEG-V | File workspace" });
   <main id="main" class="activity-page">
     <ClientOnly
       ><FileWorkspace embedded /><template #fallback
-        ><p class="loading-message" role="status">
-          Opening your file workspace…
+        ><p class="toolbox toolbox-loading" role="status">
+          Loading tools…
         </p></template
       ></ClientOnly
     >

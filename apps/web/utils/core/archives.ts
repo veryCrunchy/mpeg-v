@@ -1,5 +1,10 @@
 import { Inflate } from "fflate";
-import { MAX_TOTAL_BYTES, uniqueNames } from "./tools.ts";
+import {
+  type FileLimits,
+  LimitError,
+  serviceLimits,
+  uniqueNames,
+} from "./tools.ts";
 import type { DocumentFile } from "./documents.ts";
 
 const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
@@ -24,7 +29,13 @@ export function joinChunks(chunks: Uint8Array[], length: number) {
 
 // Inspect the complete directory before allocating outputs. Then bound actual
 // streaming inflation as well: forged sizes must never bypass the memory limit.
-export function extractZip(bytes: Uint8Array): DocumentFile[] {
+// `progress` hears how many entries are unpacked, out of how many.
+export function extractZip(
+  bytes: Uint8Array,
+  limits: FileLimits = serviceLimits,
+  progress?: (done: number, total: number) => void,
+): DocumentFile[] {
+  const most = Math.floor(limits.totalBytes / 1024 / 1024);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (at: number) => view.getUint16(at, true);
   const u32 = (at: number) => view.getUint32(at, true);
@@ -50,7 +61,11 @@ export function extractZip(bytes: Uint8Array): DocumentFile[] {
     directory + directorySize !== end
   )
     throw invalid();
-  if (count > 200) throw new Error("Extract up to 200 ZIP entries at a time.");
+  if (count > limits.entries)
+    throw new LimitError(
+      `Extract up to ${limits.entries} ZIP entries at a time.`,
+      "entries",
+    );
   const entries: {
     name: string;
     start: number;
@@ -96,8 +111,11 @@ export function extractZip(bytes: Uint8Array): DocumentFile[] {
       bytes.subarray(cursor + 46, cursor + 46 + nameLength),
     );
     declared += original;
-    if (declared > MAX_TOTAL_BYTES)
-      throw new Error("Extracted files must total no more than 100 MiB.");
+    if (declared > limits.totalBytes)
+      throw new LimitError(
+        `Extracted files must total no more than ${most} MiB.`,
+        "resultBytes",
+      );
     if (!name.endsWith("/"))
       entries.push({
         name,
@@ -125,9 +143,10 @@ export function extractZip(bytes: Uint8Array): DocumentFile[] {
       const inflater = new Inflate((chunk) => {
         length += chunk.length;
         total += chunk.length;
-        if (length > entry.original || total > MAX_TOTAL_BYTES)
-          throw new Error(
-            "This ZIP expands beyond its declared size or the 100 MiB limit.",
+        if (length > entry.original || total > limits.totalBytes)
+          throw new LimitError(
+            `This ZIP expands beyond its declared size or the ${most} MiB limit.`,
+            "resultBytes",
           );
         chunks.push(chunk);
       });
@@ -140,6 +159,7 @@ export function extractZip(bytes: Uint8Array): DocumentFile[] {
     }
     if (result.length !== entry.original || crc32(result) !== entry.crc)
       throw invalid();
+    progress?.(index + 1, entries.length);
     // Extracted content is download-only, never interpreted as HTML or a preview.
     return {
       name: names[index]!,
@@ -152,6 +172,7 @@ export function extractZip(bytes: Uint8Array): DocumentFile[] {
 export async function gzipFile(
   file: DocumentFile,
   decompress: boolean,
+  limits: FileLimits = serviceLimits,
 ): Promise<DocumentFile> {
   const stream = new Blob([new Uint8Array(file.bytes)])
     .stream()
@@ -168,13 +189,16 @@ export async function gzipFile(
       const { value, done } = await reader.read();
       if (done) break;
       length += value.length;
-      if (length > MAX_TOTAL_BYTES)
-        throw new Error("The result exceeds 100 MiB.");
+      if (length > limits.totalBytes)
+        throw new LimitError(
+          `The result exceeds ${Math.floor(limits.totalBytes / 1024 / 1024)} MiB.`,
+          "resultBytes",
+        );
       chunks.push(value);
     }
   } catch (error) {
     await reader.cancel().catch(() => {});
-    if (error instanceof Error && /100 MiB/.test(error.message)) throw error;
+    if (error instanceof LimitError) throw error;
     throw new Error(
       "This GZIP could not be opened. Check that it is undamaged.",
     );

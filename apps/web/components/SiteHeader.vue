@@ -1,33 +1,20 @@
 <script setup lang="ts">
-const config = useRuntimeConfig();
-const installUrl = computed(
-  () =>
-    config.public.discordInstallUrl ||
-    (config.public.discordClientId
-      ? `https://discord.com/oauth2/authorize?client_id=${config.public.discordClientId}&scope=bot%20applications.commands&permissions=34816`
-      : ""),
-);
+const installUrl = useInstallUrl();
 </script>
 <template>
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header shell">
+  <header class="site-header">
     <NuxtLink to="/" class="brand" aria-label="MPEG-V home"
-      ><img src="/logo.svg" width="144" height="40" alt=""
+      ><img src="/logo.svg" width="115" height="32" alt=""
     /></NuxtLink>
-    <nav aria-label="Main navigation">
-      <NuxtLink to="/#tools">Tools</NuxtLink
-      ><NuxtLink to="/#discord">Discord</NuxtLink
-      ><NuxtLink to="/settings">Settings</NuxtLink
-      ><NuxtLink to="/stats">Stats</NuxtLink
-      ><a href="https://github.com/veryCrunchy/mpeg-v"
-        >GitHub <span aria-hidden="true">↗</span></a
-      >
+    <nav aria-label="Main">
+      <NuxtLink to="/">Tools</NuxtLink>
+      <NuxtLink to="/settings">Settings</NuxtLink>
+      <NuxtLink to="/stats">Stats</NuxtLink>
+      <a href="https://github.com/veryCrunchy/mpeg-v">GitHub</a>
     </nav>
-    <a v-if="installUrl" :href="installUrl" class="button button-small"
-      >Add to Discord <ToolIcon kind="arrow"
-    /></a>
-    <NuxtLink v-else to="/workspace" class="button button-small"
-      >Open tools <ToolIcon kind="arrow"
-    /></NuxtLink>
+    <a v-if="installUrl" :href="installUrl" class="button"
+      ><ToolIcon />Add to Discord</a
+    >
   </header>
 </template>

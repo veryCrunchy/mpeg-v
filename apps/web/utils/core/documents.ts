@@ -2,8 +2,10 @@ import { pageSelection } from "./pdfPages.ts";
 import { degrees, PDFDocument } from "pdf-lib";
 import { zipSync } from "fflate";
 import {
-  MAX_TOTAL_BYTES,
+  type FileLimits,
+  LimitError,
   type PdfMode,
+  serviceLimits,
   type TextMode,
   uniqueNames,
 } from "./tools.ts";
@@ -28,15 +30,27 @@ export interface DocumentJob {
   hashAlgorithm?: "SHA-256" | "SHA-384" | "SHA-512";
   expectedHash?: string;
 }
+/** Hears how many steps of a job are done, out of how many. */
+export type JobProgress = (done: number, total: number) => void;
+const mib = (bytes: number) => Math.floor(bytes / 1024 / 1024);
 
-export async function processDocuments(job: DocumentJob) {
+export async function processDocuments(
+  job: DocumentJob,
+  limits: FileLimits = serviceLimits,
+  progress?: JobProgress,
+) {
+  const bytes = job.files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
   if (
     !job.files.length ||
-    job.files.length > 20 ||
-    job.files.reduce((sum, file) => sum + file.bytes.byteLength, 0) >
-      MAX_TOTAL_BYTES
+    job.files.length > limits.files ||
+    bytes > limits.totalBytes
   ) {
-    throw new Error("Choose up to 20 files totaling no more than 100 MiB.");
+    throw new LimitError(
+      `Choose up to ${limits.files} files totaling no more than ${
+        mib(limits.totalBytes)
+      } MiB.`,
+      bytes > limits.totalBytes ? "totalBytes" : "files",
+    );
   }
   if (job.kind === "zip") {
     const entries = Object.create(null) as Record<string, Uint8Array>;
@@ -56,7 +70,7 @@ export async function processDocuments(job: DocumentJob) {
     throw new Error("Choose one PDF to select pages.");
   }
   const output = await PDFDocument.create();
-  for (const file of job.files) {
+  for (const [position, file] of job.files.entries()) {
     if (job.mode === "images") {
       const image = file.type === "image/jpeg"
         ? await output.embedJpg(file.bytes)
@@ -80,18 +94,22 @@ export async function processDocuments(job: DocumentJob) {
       const count = source.getPageCount();
       if (
         !count ||
-        count > 200 ||
-        (output.getPageCount() + count > 200 && job.mode === "merge")
+        count > limits.pages ||
+        (output.getPageCount() + count > limits.pages && job.mode === "merge")
       ) {
-        throw new Error("Combine no more than 200 PDF pages at a time.");
+        throw new LimitError(
+          `Combine no more than ${limits.pages} PDF pages at a time.`,
+          "pages",
+        );
       }
       const selected = pageSelection(
         ["extract", "rotate"].includes(job.mode) ? job.pages : "",
         count,
+        limits.pages,
       );
       const indices = job.mode === "extract"
         ? selected
-        : pageSelection("", count);
+        : pageSelection("", count, limits.pages);
       const pages = await output.copyPages(source, indices);
       if (
         job.mode === "rotate" && ![90, 180, 270].includes(job.rotation ?? 0)
@@ -107,6 +125,7 @@ export async function processDocuments(job: DocumentJob) {
         output.addPage(page);
       });
     }
+    progress?.(position + 1, job.files.length);
   }
   return {
     bytes: await output.save(),
@@ -117,14 +136,19 @@ export async function processDocuments(job: DocumentJob) {
 
 export async function processFileJob(
   job: DocumentJob,
+  limits: FileLimits = serviceLimits,
+  progress?: JobProgress,
 ): Promise<DocumentFile[]> {
+  const bytes = job.files.reduce((sum, file) => sum + file.bytes.length, 0);
   if (
     !job.files.length ||
-    job.files.length > (job.kind === "zip" ? 200 : 20) ||
-    job.files.reduce((sum, file) => sum + file.bytes.length, 0) >
-      MAX_TOTAL_BYTES
+    job.files.length > (job.kind === "zip" ? limits.entries : limits.files) ||
+    bytes > limits.totalBytes
   ) {
-    throw new Error("The selected files exceed this tool's limits.");
+    throw new LimitError(
+      "The selected files exceed this tool's limits.",
+      bytes > limits.totalBytes ? "totalBytes" : "files",
+    );
   }
   const first = job.files[0]!;
   if (
@@ -133,9 +157,9 @@ export async function processFileJob(
   ) {
     throw new Error("Choose one input file.");
   }
-  if (job.kind === "unzip") return extractZip(first.bytes);
+  if (job.kind === "unzip") return extractZip(first.bytes, limits, progress);
   if (job.kind === "gzip" || job.kind === "gunzip") {
-    return [await gzipFile(first, job.kind === "gunzip")];
+    return [await gzipFile(first, job.kind === "gunzip", limits)];
   }
   if (job.kind === "text") {
     return [processText(first, job.textMode!, job.spreadsheetSafe)];
@@ -199,7 +223,19 @@ export async function processFileJob(
       );
     }
     const results: DocumentFile[] = [];
-    for (const index of pageSelection(job.pages, source.getPageCount())) {
+    const picked = pageSelection(
+      job.pages,
+      source.getPageCount(),
+      limits.pages,
+    );
+    if (picked.length > limits.entries) {
+      throw new LimitError(
+        `Select no more than ${limits.entries} pages.`,
+        "entries",
+      );
+    }
+    let size = 0;
+    for (const index of picked) {
       const output = await PDFDocument.create();
       const [page] = await output.copyPages(source, [index]);
       output.addPage(page!);
@@ -209,17 +245,21 @@ export async function processFileJob(
         type: "application/pdf",
         detail: `Page ${index + 1}`,
       });
-      if (
-        results.reduce((sum, file) => sum + file.bytes.length, 0) >
-          MAX_TOTAL_BYTES
-      ) {
-        throw new Error("The split files exceed 100 MiB. Select fewer pages.");
+      size += results.at(-1)!.bytes.length;
+      if (size > limits.totalBytes) {
+        throw new LimitError(
+          `The split files exceed ${
+            mib(limits.totalBytes)
+          } MiB. Select fewer pages.`,
+          "resultBytes",
+        );
       }
+      progress?.(results.length, picked.length);
     }
     return results;
   }
-  // Result bundles may contain up to 200 pages or extracted entries.
-  if (job.kind === "zip" && job.files.length > 20) {
+  // Result bundles may contain as many files as there can be pages or extracted entries.
+  if (job.kind === "zip" && job.files.length > limits.files) {
     const entries = Object.create(null),
       names = uniqueNames(job.files.map((file) => file.name));
     job.files.forEach((file, index) => {
@@ -229,7 +269,7 @@ export async function processFileJob(
       { name: "files.zip", bytes: zipSync(entries), type: "application/zip" },
     ];
   }
-  const result = await processDocuments(job);
+  const result = await processDocuments(job, limits, progress);
   const name = job.kind === "zip"
     ? "files.zip"
     : job.mode === "extract"

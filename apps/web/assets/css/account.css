@@ -1,0 +1,40 @@
+/* Look and stats settings, on the Settings page and in the Activity. */
+.look-settings + .stats-options,
+.stats-options.spaced {
+  margin-top: 36px;
+}
+.look-body,
+.stats-body {
+  display: grid;
+  gap: 10px;
+  max-width: 560px;
+  padding-top: 14px;
+}
+/* The last column is kept for the "use the default" button, so controls line up. */
+.look-body .row {
+  grid-template-columns: 88px minmax(0, 1fr) 30px;
+}
+.look-body .row > span:first-child small {
+  display: block;
+  line-height: 1.2;
+}
+.stats-body .switch {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 16px;
+}
+.stats-body code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .look-body .row {
+    grid-template-columns: 76px minmax(0, 1fr) 30px;
+  }
+}
+
+/* The page Discord returns a sign-in to, shown for a moment. */
+.signin-wait {
+  padding: 72px 0;
+  color: var(--dim);
+  text-align: center;
+}

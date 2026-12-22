@@ -1,7 +1,13 @@
 import { pageSelection } from "./pdfPages";
 import { outputName } from "./image";
-import { MAX_TOTAL_BYTES, uniqueNames, type LocalResult } from "./tools";
-import { pdfAssetPath } from "./pdfAssets";
+import { deviceLimits, deviceMessage, LimitError, uniqueNames, type LocalResult } from "./tools";
+import { openPdf } from "./pdfOpen";
+import type { JobUpdate } from "./localFiles";
+
+/** A page that takes this long to read or draw has stopped. Nothing bounds the whole job. */
+const PAGE_WAIT = 120_000;
+/** Text is joined into one string, and a string can only be so long. */
+const TEXT_BYTES = 256 * 1024 * 1024;
 
 export async function readPdf(
   file: File,
@@ -12,61 +18,46 @@ export async function readPdf(
     dpi: number;
   },
   signal: AbortSignal,
-  status: (message: string) => void,
+  report: (update: JobUpdate) => void,
 ): Promise<LocalResult[]> {
-  status("Opening PDF on your device…");
-  const pdfjs = await import("pdfjs-dist");
-  signal.throwIfAborted();
+  report({ step: "read", message: "Opening PDF on your device…" });
   if (
     ![72, 144, 216].includes(options.dpi) ||
     !["image/png", "image/jpeg"].includes(options.format)
   )
     throw new Error("Choose valid PDF image settings.");
-  pdfjs.GlobalWorkerOptions.workerSrc = `${pdfAssetPath}pdf.worker.min.mjs`;
   const data = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
-  const task = pdfjs.getDocument({
-    data,
-    cMapUrl: `${pdfAssetPath}cmaps/`,
-    cMapPacked: true,
-    standardFontDataUrl: `${pdfAssetPath}standard_fonts/`,
-    wasmUrl: `${pdfAssetPath}wasm/`,
-    iccUrl: `${pdfAssetPath}iccs/`,
-    // PDF.js omits images above maxImageSize without failing the render.
-    // Keep their content and bound the rendered canvas/total pixels below.
-    maxImageSize: -1,
-    canvasMaxAreaInBytes: 48_000_000,
-    stopAtErrors: true,
-  });
+  const task = await openPdf(data);
   let timedOut = false;
   const abort = () => {
     void task.destroy().catch(() => {});
   };
-  task.onPassword = () => {
-    abort();
-  };
   signal.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(() => {
+  const stop = () => {
     timedOut = true;
     abort();
-  }, 120_000);
+  };
+  let timer = setTimeout(stop, PAGE_WAIT);
   const results: LocalResult[] = [];
-  let totalBytes = 0,
-    totalPixels = 0;
+  let totalBytes = 0;
   const text: string[] = [];
   try {
     const document = await task.promise;
-    const indices = pageSelection(options.pages, document.numPages);
-    if (options.mode === "render" && indices.length > 50)
-      throw new Error(
-        "Render up to 50 pages at once. Use the page selection field.",
-      );
+    const indices = pageSelection(options.pages, document.numPages, deviceLimits.pages);
+    // Each drawn page becomes a result of its own in the page.
+    if (options.mode === "render" && indices.length > deviceLimits.entries)
+      throw new LimitError("", "entries");
     for (const [position, index] of indices.entries()) {
       signal.throwIfAborted();
       if (timedOut) throw new Error("PDF processing timed out.");
-      status(
-        `${options.mode === "render" ? "Rendering" : "Reading"} page ${position + 1} of ${indices.length}…`,
-      );
+      clearTimeout(timer);
+      timer = setTimeout(stop, PAGE_WAIT);
+      report({
+        step: "work",
+        message: `${options.mode === "render" ? "Drawing" : "Reading"} page ${position + 1} of ${indices.length}…`,
+        fraction: position / indices.length,
+      });
       const page = await document.getPage(index + 1);
       if (options.mode === "text") {
         const content = await page.getTextContent();
@@ -78,25 +69,26 @@ export async function readPdf(
           .trim();
         const section = `Page ${index + 1}\n${body}`;
         totalBytes += new TextEncoder().encode(section).length;
-        if (totalBytes > 10 * 1024 * 1024)
-          throw new Error("The text exceeds 10 MiB. Select fewer pages.");
+        if (totalBytes > TEXT_BYTES)
+          throw new Error(
+            "The text is too long to hold in this browser. Select fewer pages.",
+          );
         text.push(section);
       } else {
         const viewport = page.getViewport({ scale: options.dpi / 72 });
         const width = Math.ceil(viewport.width),
           height = Math.ceil(viewport.height);
-        totalPixels += width * height;
+        // One canvas at a time, kept under the area every browser can draw.
         if (
-          !Number.isFinite(totalPixels) ||
+          !Number.isFinite(width * height) ||
           width < 1 ||
           height < 1 ||
           width > 8192 ||
           height > 8192 ||
-          width * height > 12_000_000 ||
-          totalPixels > 100_000_000
+          width * height > 12_000_000
         )
           throw new Error(
-            "These pages are too large to render. Lower the resolution or select fewer pages.",
+            `Page ${index + 1} is too large to draw in this browser at this resolution. Choose a lower DPI.`,
           );
         const canvas = window.document.createElement("canvas");
         canvas.width = width;
@@ -126,9 +118,9 @@ export async function readPdf(
             ),
           );
           totalBytes += blob.size;
-          if (totalBytes > MAX_TOTAL_BYTES)
+          if (totalBytes > deviceLimits.totalBytes)
             throw new Error(
-              "The images exceed 100 MiB. Lower the resolution or select fewer pages.",
+              "The images are too large to hold in this browser's memory. Lower the resolution or select fewer pages.",
             );
           results.push({
             name: outputName(
@@ -156,11 +148,13 @@ export async function readPdf(
     if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
     if (timedOut)
       throw new Error(
-        "This PDF took too long. Select fewer pages or a lower resolution.",
+        "This PDF stopped responding. Try other pages or a lower resolution.",
       );
+    if (error instanceof LimitError)
+      throw new Error(deviceMessage(error.limit, error.file, "pdf", error.message));
     if (
       error instanceof Error &&
-      /Render up to|too large|exceed|Page numbers|page numbers|200 pages|Select no more|Use page/.test(
+      /too large|too long|Page numbers|page numbers|Use page/.test(
         error.message,
       )
     )

@@ -6,7 +6,7 @@ useHead({ title: "MPEG-V | Terms of service" });
     <SiteHeader />
     <main id="main" class="shell prose-page">
       <h1>Terms of service</h1>
-      <p>Last updated: 21 December 2026</p>
+      <p>Last updated: 22 December 2026</p>
       <p>
         These terms cover the hosted MPEG-V service: the website at mpeg-v.com,
         the Discord Activity and the Discord bot. "We" means the operator of
@@ -27,6 +27,13 @@ useHead({ title: "MPEG-V | Terms of service" });
       <p>MPEG-V is free and provided as is. Limits apply, including:</p>
       <ul>
         <li><p>a file size of up to 100 MiB</p></li>
+        <li>
+          <p>
+            for <code>/share</code> and <code>/request</code>, a file size of
+            up to 2 GiB, a few shared files per account at a time, and a
+            daily amount per account
+          </p>
+        </li>
         <li><p>audio of up to 15 minutes</p></li>
         <li><p>a queue, so a job may have to wait its turn</p></li>
         <li><p>rate limits per person</p></li>
@@ -49,6 +56,18 @@ useHead({ title: "MPEG-V | Terms of service" });
         The bot posts its output to Discord where you asked for it. The
         <NuxtLink to="/privacy">privacy policy</NuxtLink> explains how files
         and records are handled.
+      </p>
+      <p>
+        A file sent with <code>/share</code> or to a <code>/request</code> is
+        stored only so that it can be downloaded, and is deleted when its
+        time is up, at most 7 days later. It is not a backup: keep your own
+        copy. Share only what you may share, and only with people who want
+        it. Whoever has the link to a shared file can download it.
+      </p>
+      <p>
+        We do not check what is in a shared file. Open files only from people
+        you trust. A file can be reported from its download page, and we may
+        delete any file and block the account that uploaded it.
       </p>
 
       <h2>Acceptable use</h2>
@@ -123,5 +142,6 @@ useHead({ title: "MPEG-V | Terms of service" });
       </p>
       <p><NuxtLink to="/workspace">Back to the toolbox →</NuxtLink></p>
     </main>
+    <SiteFooter />
   </div>
 </template>

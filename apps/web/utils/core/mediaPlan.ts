@@ -26,13 +26,35 @@ export interface MediaInfo {
   height?: number;
 }
 export const MEDIA_OUTPUT_LIMIT = 100 * 1024 * 1024;
+export interface MediaLimits {
+  /** Longest stretch in seconds for sound, for video and for a GIF. */
+  audioSeconds: number;
+  videoSeconds: number;
+  gifSeconds: number;
+  /** Most pixels in one frame of the input. */
+  framePixels: number;
+  /** Largest result in bytes. */
+  outputBytes: number;
+}
+/** The bounds for jobs a server runs on someone's behalf. */
+export const serviceMediaLimits: MediaLimits = {
+  audioSeconds: 900,
+  videoSeconds: 180,
+  gifSeconds: 20,
+  framePixels: 8_294_400,
+  outputBytes: MEDIA_OUTPUT_LIMIT,
+};
 export const mediaProtocols = [
   "-protocol_whitelist",
   "file,pipe",
   "-format_whitelist",
   "mp3,wav,flac,ogg,mov,aac,matroska,webm,avi,gif",
 ];
-export function mediaPlan(options: MediaOptions, info: MediaInfo) {
+export function mediaPlan(
+  options: MediaOptions,
+  info: MediaInfo,
+  limits: MediaLimits = serviceMediaLimits,
+) {
   const { kind, start, duration, bitrate, maxEdge, quality } = options;
   if (
     ![start, duration, bitrate, maxEdge, quality].every(Number.isFinite) ||
@@ -61,8 +83,8 @@ export function mediaPlan(options: MediaOptions, info: MediaInfo) {
     ? Math.min(duration, info.duration - start)
     : info.duration - start;
   const limit = kind === "video"
-    ? (options.videoFormat === "gif" ? 20 : 180)
-    : 900;
+    ? (options.videoFormat === "gif" ? limits.gifSeconds : limits.videoSeconds)
+    : limits.audioSeconds;
   if (length > limit) {
     throw new Error(
       `Choose a clip no longer than ${limit} seconds using Start and Length.`,
@@ -75,7 +97,9 @@ export function mediaPlan(options: MediaOptions, info: MediaInfo) {
         : "This file has no audio track.",
     );
   }
-  if (info.width && info.height && info.width * info.height > 8_294_400) {
+  if (
+    info.width && info.height && info.width * info.height > limits.framePixels
+  ) {
     throw new Error("Choose a video no larger than 4K.");
   }
   const args = [
@@ -213,6 +237,6 @@ export function mediaPlan(options: MediaOptions, info: MediaInfo) {
     } else throw new Error("Choose a supported video format.");
   }
   // Reject any result approaching this ceiling, rather than returning a clipped file.
-  args.push("-fs", String(MEDIA_OUTPUT_LIMIT + 1), `output.${extension}`);
+  args.push("-fs", String(limits.outputBytes + 1), `output.${extension}`);
   return { args, extension, type, length };
 }

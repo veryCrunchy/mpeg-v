@@ -1,4 +1,11 @@
 import { readBoundedBody, rateLimit } from "../../utils/files";
+import {
+  sessionPassword,
+  siteOrigin,
+  tokensFrom,
+  writeSession,
+} from "../../utils/session";
+import { SIGN_IN_PATH } from "../../../utils/signIn";
 
 export default defineEventHandler(async (event) => {
   setHeader(event, "Cache-Control", "no-store");
@@ -25,14 +32,15 @@ export default defineEventHandler(async (event) => {
       statusCode: 400,
       statusMessage: "Invalid sign-in request.",
     });
-  // The website signs in with a redirect; the Activity's SDK flow sends none.
-  // Discord also checks this against the application's registered redirects.
+  // The website signs in with a redirect, always to the same address; the
+  // Activity's SDK flow sends none. Discord also checks this against the
+  // application's registered redirects.
   const redirect = (body as { redirectUri?: unknown }).redirectUri;
   const origin = getHeader(event, "origin");
   if (
     redirect !== undefined &&
     (typeof redirect !== "string" || !origin ||
-      ![`${origin}/settings`, `${origin}/stats`].includes(redirect))
+      redirect !== `${origin}${SIGN_IN_PATH}`)
   )
     throw createError({
       statusCode: 400,
@@ -58,9 +66,25 @@ export default defineEventHandler(async (event) => {
   const token = await response.json();
   if (typeof token.access_token !== "string")
     throw createError({
-      statusCode: 502,
+      statusCode: 503,
       statusMessage: "Discord sign-in could not be completed.",
     });
-  // Never return the client secret or refresh token, or persist the access token.
-  return { access_token: token.access_token };
+  // The client secret and the refresh token never reach the page.
+  if (typeof redirect !== "string") return { access_token: token.access_token };
+  // Website sign-in only: keep it in a sealed cookie that page scripts cannot
+  // read. The Activity runs in a frame inside Discord and gets no cookie.
+  const password = sessionPassword(
+      config.sessionSecret,
+      config.discordClientSecret,
+    ),
+    site = siteOrigin(event),
+    tokens = tokensFrom(token);
+  let stored = false;
+  if (password && site && tokens) {
+    try {
+      await writeSession(event, password, site, tokens);
+      stored = true;
+    } catch { /* Signed in for this page view only. */ }
+  }
+  return { access_token: token.access_token, stored };
 });

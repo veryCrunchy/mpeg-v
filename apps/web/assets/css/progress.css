@@ -1,0 +1,45 @@
+/* The estimate beside the run button, and the progress of a running job. */
+.run {
+  flex-wrap: wrap;
+}
+.run-estimate {
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.run-note {
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.progress::-webkit-progress-value {
+  border-radius: 2px;
+  background: var(--ember);
+  transition: width 0.5s linear;
+}
+.progress:not(:indeterminate)::-moz-progress-bar {
+  border-radius: 2px;
+  background: var(--ember);
+}
+.progress-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.progress-detail span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.progress-detail span:first-child {
+  color: var(--cream);
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress::-webkit-progress-value {
+    transition: none;
+  }
+}

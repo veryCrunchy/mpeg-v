@@ -162,11 +162,17 @@ export async function guildAccess(
   };
 }
 
+export interface ManagedGuild {
+  id: string;
+  name: string;
+  /** Address of the server's icon, when it has one. */
+  icon: string | null;
+}
 /** Servers where the signed-in person is the owner or has Administrator or Manage Server. */
 export async function manageableGuilds(
   authorization: string,
   fetcher: typeof fetch = fetch,
-): Promise<{ id: string; name: string }[]> {
+): Promise<ManagedGuild[]> {
   const response = await fetcher(
     "https://discord.com/api/v10/users/@me/guilds?limit=200",
     {
@@ -197,6 +203,46 @@ export async function manageableGuilds(
     .map((guild) => ({
       id: guild.id as string,
       name: String(guild.name ?? "Server").slice(0, 100),
+      icon: typeof guild.icon === "string" && /^(a_)?[a-f\d]{32}$/.test(guild.icon)
+        ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.webp?size=64`
+        : null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const presence = new Map<string, { joined: boolean; until: number }>();
+/**
+ * Keeps the servers the bot has joined. Discord is asked once per server, a
+ * few at a time, and each answer is remembered briefly. A server stays listed
+ * when Discord gives no clear answer, so an outage never hides it.
+ */
+export async function joinedGuilds<T extends { id: string }>(
+  botToken: string,
+  guilds: T[],
+  fetcher: typeof fetch = fetch,
+  now = Date.now(),
+): Promise<T[]> {
+  if (!botToken) return guilds;
+  if (presence.size > 5000) presence.clear();
+  const joined: boolean[] = [];
+  let next = 0;
+  const check = async () => {
+    while (next < guilds.length) {
+      const index = next++, id = guilds[index]!.id;
+      const known = presence.get(id);
+      if (known && known.until > now) {
+        joined[index] = known.joined;
+        continue;
+      }
+      const answer = await bot(botToken, `/guilds/${id}`, fetcher).catch(() => 0);
+      const absent = answer === 403 || answer === 404;
+      joined[index] = !absent;
+      if (absent || typeof answer !== "number") {
+        // A server the bot is missing from is checked again soon, in case it was just added.
+        presence.set(id, { joined: !absent, until: now + (absent ? 60_000 : 600_000) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, guilds.length) }, check));
+  return guilds.filter((_, index) => joined[index]);
 }

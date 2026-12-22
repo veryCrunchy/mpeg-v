@@ -1,6 +1,31 @@
 import type { DocumentFile } from "./documents.ts";
 import type { TextMode } from "./tools.ts";
 import { outputName } from "./filenames.ts";
+import { namedKind } from "./fileKinds.ts";
+
+/**
+ * Base64 text as bytes. Line breaks, a `data:` prefix, the URL-safe letters and
+ * missing padding are all accepted, so text that was edited by hand still decodes.
+ */
+export function decodeBase64(input: string) {
+  let text = input.replace(/^\uFEFF/, "").trim();
+  const prefix = /^data:[^,]*,/i.exec(text);
+  if (prefix) text = text.slice(prefix[0].length);
+  text = text.replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+  const wrong = /[^A-Za-z0-9+/]/.exec(text);
+  if (wrong) {
+    throw new Error(
+      `This is not Base64: “${wrong[0]}” cannot be part of it. Only letters, digits, + and / can.`,
+    );
+  }
+  if (!text) throw new Error("There is no Base64 here to decode.");
+  // One character too many cannot make a byte, and is left off.
+  if (text.length % 4 === 1) text = text.slice(0, -1);
+  const binary = atob(text + "=".repeat((4 - text.length % 4) % 4));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
 
 export function parseDelimited(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
@@ -123,19 +148,10 @@ export function processText(
     );
   }
   if (mode === "base64-decode") {
-    const text = input.replace(/\s/g, "");
-    if (
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-        text,
-      )
-    )
-      throw new Error("Use standard padded Base64 without a data URL prefix.");
-    const binary = atob(text);
-    return {
-      name: outputName(file.name, "decoded.bin"),
-      bytes: Uint8Array.from(binary, (char) => char.charCodeAt(0)),
-      type: "application/octet-stream",
-    };
+    const bytes = decodeBase64(input);
+    // The name the text was made under, without the endings that say it is Base64.
+    const source = file.name.replace(/\.txt$/i, "").replace(/\.(base64|b64)$/i, "");
+    return { bytes, ...namedKind(bytes, source) };
   }
   let output: string,
     extension = "txt",

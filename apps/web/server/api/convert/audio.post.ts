@@ -1,5 +1,6 @@
 import { readBoundedBody, withUserJob } from "../../utils/files";
 import { discordIdentity } from "../../utils/discord";
+import { requestOrigin } from "../../utils/usage";
 
 export default defineEventHandler(async (event) => {
   const user = await discordIdentity(event);
@@ -17,8 +18,12 @@ export default defineEventHandler(async (event) => {
     };
     event.node.res.once("close", cancel);
     try {
+      // The worker records the job for this account once it has finished.
+      const target = new URL("/tools/audio-to-video", config.conversionUrl);
+      target.searchParams.set("userId", user.id);
+      target.searchParams.set("origin", requestOrigin(event));
       const response = await fetch(
-        new URL("/tools/audio-to-video", config.conversionUrl),
+        target,
         {
           method: "POST",
           body: new Uint8Array(body),
@@ -41,7 +46,7 @@ export default defineEventHandler(async (event) => {
         };
         await response.body?.cancel();
         throw createError({
-          statusCode: messages[response.status] ? response.status : 502,
+          statusCode: messages[response.status] ? response.status : 503,
           statusMessage:
             messages[response.status] ||
             "Audio conversion is unavailable. Please try again.",
