@@ -1,9 +1,6 @@
 import { Authorization } from "@mpeg-v/utils";
-import {
-  type CommandContext,
-  createNumberOption,
-  createStringOption,
-} from "seyfert";
+import { createNumberOption, createStringOption } from "seyfert";
+import { backgroundPresets, colorPresets, type Preset } from "utils/panels.ts";
 import { readLimited } from "../../web/utils/core/streams.ts";
 import {
   type AudioVideoSettings,
@@ -12,6 +9,39 @@ import {
   validateAudioVideoPatch,
   validDiscordId,
 } from "../../web/utils/core/audioVideo.ts";
+
+/**
+ * Suggestions for a colour option: matching presets by name or code, and the
+ * typed code itself once it is a full hex colour.
+ */
+export function colorSuggestions(
+  input: string,
+  presets: Preset[],
+): { name: string; value: string }[] {
+  const query = input.trim().toLowerCase();
+  const typed = /^#?[a-f\d]{6}$/.test(query)
+    ? `#${query.replace(/^#/, "")}`
+    : undefined;
+  const matches = presets.filter((preset) =>
+    !query || preset.name.toLowerCase().includes(query) ||
+    preset.hex.includes(query.replace(/^#/, ""))
+  ).map((preset) => ({
+    name: `${preset.name} ${preset.hex}`,
+    value: preset.hex,
+  }));
+  return [
+    ...(typed && !matches.some((item) => item.value === typed)
+      ? [{ name: `Custom ${typed}`, value: typed }]
+      : []),
+    ...matches,
+  ].slice(0, 25);
+}
+interface Typing {
+  getInput(): string;
+  respond(choices: { name: string; value: string }[]): Promise<unknown>;
+}
+const suggest = (presets: Preset[]) => (interaction: Typing) =>
+  interaction.respond(colorSuggestions(interaction.getInput(), presets));
 
 export const audioVideoOptions = {
   visualization: createStringOption({
@@ -22,17 +52,17 @@ export const audioVideoOptions = {
     })),
   }),
   color: createStringOption({
-    description: "Visualization color, such as #ff893a",
-    min_length: 6,
+    description: "Visualization color: pick a suggestion or type a hex code",
     max_length: 7,
+    autocomplete: suggest(colorPresets),
   }),
   background: createStringOption({
-    description: "Background color, such as #101313",
-    min_length: 6,
+    description: "Background color: pick a suggestion or type a hex code",
     max_length: 7,
+    autocomplete: suggest(backgroundPresets),
   }),
   size: createStringOption({
-    description: "Video size: compact 250x100, standard 500x200, wide 960x360",
+    description: "Video size: compact 500x100, standard 500x200, wide 960x360",
     choices: ["compact", "standard", "wide"].map((value) => ({
       name: value,
       value,
@@ -61,19 +91,31 @@ export function audioVideoOverrides(
     false,
   ) as Partial<AudioVideoSettings>;
 }
+/** Whoever pressed, typed or submitted, in the terms permission checks need. */
+export interface Actor {
+  author: { id: string };
+  guildId?: string;
+  member?: { permissions?: unknown };
+}
+/** Manage Server, which Discord also grants to administrators and the owner. */
+export function manages(ctx: Actor): boolean {
+  const permissions = ctx.member?.permissions as
+    | { has?(bits: string[]): boolean }
+    | undefined;
+  return Boolean(
+    permissions && typeof permissions !== "function" &&
+      typeof permissions.has === "function" &&
+      permissions.has(["ManageGuild"]),
+  );
+}
 export function settingsOwner(
-  ctx: CommandContext,
+  ctx: Actor,
   scope: PreferenceScope,
   writing: boolean,
 ) {
   if (scope === "user") return ctx.author.id;
   if (!ctx.guildId) throw new Error("Use server settings inside a server.");
-  const permissions = ctx.member?.permissions;
-  if (
-    writing &&
-    (!permissions || typeof permissions === "function" ||
-      !permissions.has(["ManageGuild"]))
-  ) {
+  if (writing && !manages(ctx)) {
     throw new Error(
       "You need Manage Server permission to change server defaults.",
     );
@@ -106,7 +148,7 @@ export async function preferenceRequest(
     await response.body?.cancel();
     throw new Error(
       response.status === 409
-        ? "Settings changed elsewhere. Run the command again."
+        ? "Settings changed elsewhere. Try again."
         : "Saved settings are unavailable. Try again later.",
     );
   }

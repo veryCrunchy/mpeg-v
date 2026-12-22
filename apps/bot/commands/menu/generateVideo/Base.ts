@@ -1,47 +1,52 @@
 import {
   ContextMenuCommand,
-  MenuCommandContext,
-  MessageCommandInteraction,
+  type MenuCommandContext,
+  type MessageCommandInteraction,
 } from "seyfert";
-import { filterAudioFiles, generateVideo } from "utils/generateVideo.ts";
-import { MessageFlags } from "seyfert/lib/types/index.js";
+import { ALLOWED_EXTENSIONS } from "utils/general.ts";
+import { errorReply } from "utils/error.ts";
+import { isValidAudioFile, videoReply } from "utils/generateVideo.ts";
+import { begin, deliver, placement } from "utils/posting.ts";
+import { notice } from "utils/ui.ts";
 
 export class GenerateVideoBase extends ContextMenuCommand {
   protected privateReply = false;
   async run(ctx: MenuCommandContext<MessageCommandInteraction>) {
-    const files = ctx.target.attachments;
-
-    if (files.length === 0) {
-      throw new Error(
-        "No files were found in this message, please attach a file to generate a video.",
-      );
+    const audio = ctx.target.attachments.filter((file) =>
+      isValidAudioFile(file.filename)
+    );
+    // Said privately, before anything public is posted.
+    if (!audio.length) {
+      return ctx.write(notice(
+        `This message has no audio to convert. Supported: ${
+          ALLOWED_EXTENSIONS.join(", ")
+        }.`,
+      ));
     }
-
-    const filteredFiles = filterAudioFiles(files);
-
-    for (const file of filteredFiles) {
-      const [attachment, res] = await generateVideo(
-        file,
+    // Each video goes under the message that has the audio.
+    const place = placement(ctx, {
+      private: this.privateReply,
+      target: ctx.target,
+    });
+    await begin(ctx, place);
+    for (const file of audio) {
+      await deliver(
         ctx,
-        "menu",
+        place,
+        // A failure is told to the person who asked, never to the channel.
+        await videoReply(ctx, {
+          file,
+          type: "menu",
+          ownerId: ctx.author.id,
+          ephemeral: place.ephemeral,
+          message: {
+            id: ctx.target.id,
+            channelId: ctx.target.channelId,
+            // A reply already points at the message.
+            url: place.replyTo ? undefined : ctx.target.url,
+          },
+        }).catch((error) => errorReply(error)),
       );
-
-      const conversionTime = res.headers.get("Conversion-Time");
-      const reply = {
-        content: `\`${file.filename}\` ${ctx.target.url}\n-# Completed in ${
-          Number(conversionTime) / 1000
-        } seconds`,
-        files: [attachment],
-        allowed_mentions: { parse: [] },
-      };
-      if (file === filteredFiles[0]) {
-        await ctx.editOrReply(reply);
-      } else {
-        await ctx.interaction.followup({
-          ...reply,
-          flags: this.privateReply ? MessageFlags.Ephemeral : undefined,
-        });
-      }
     }
   }
 }

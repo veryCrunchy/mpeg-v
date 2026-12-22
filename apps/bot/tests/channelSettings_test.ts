@@ -1,155 +1,88 @@
 import { strict as assert } from "node:assert";
-import type { CommandContext } from "seyfert";
-import { PermissionsBitField } from "seyfert/lib/structures/extra/Permissions.js";
-import { PreferencesStore } from "../../serve/preferencesStore.ts";
-import { ChannelSettingsStore } from "../../serve/channelSettingsStore.ts";
-const previousToken = Deno.env.get("API_TOKEN");
-Deno.env.set("API_TOKEN", "synthetic-settings-token");
-const { handleChannelSettings } = await import(
-  "../../serve/channelSettings.ts"
+import { COMPONENTS_V2, EPHEMERAL, fake, withWorker } from "./helpers.ts";
+const { ChannelSettingsStore } = await import(
+  "../../serve/channelSettingsStore.ts"
 );
-const { handleMetrics, MetricOptionsStore } = await import(
-  "../../serve/metrics.ts"
-);
-const { runAutoConvert } = await import("../commands/slash/settings.ts");
+const { MetricOptionsStore } = await import("../../serve/metrics.ts");
+const { runSettings } = await import("../commands/slash/settings.ts");
 const { default: Stats, runStats, runStatsOptions } = await import(
   "../commands/slash/stats.ts"
 );
+const { default: UserStats } = await import("../commands/menu/userStats.ts");
 const { autoConvertEnabled } = await import("../utils/channelSettings.ts");
 const { siteUrl } = await import("../utils/activity.ts");
-if (previousToken === undefined) Deno.env.delete("API_TOKEN");
-else Deno.env.set("API_TOKEN", previousToken);
+const { buttonRoutes, channelRoutes, dispatch } = await import(
+  "../utils/routes.ts"
+);
+const { customIds, plainText } = await import("../utils/ui.ts");
 
-function context(
-  options: Record<string, unknown>,
-  permissions = 0n,
-  extra: Record<string, unknown> = {},
-) {
-  const deferred: boolean[] = [],
-    replies: { content: string; allowed_mentions: { parse: string[] } }[] = [];
-  const ctx = {
-    options,
-    guildId: "200",
-    channelId: "300",
-    author: { id: "100" },
-    member: { permissions: new PermissionsBitField(permissions) },
-    deferReply: (privateReply: boolean) => deferred.push(privateReply),
-    editOrReply: (body: typeof replies[number]) => replies.push(body),
-    ...extra,
-  } as unknown as CommandContext;
-  return { ctx, deferred, replies };
-}
-const summary = {
-  total: 12,
-  inputBytes: 2048,
-  outputBytes: 4096,
-  mediaMs: 90_000,
-  processingMs: 500,
-  first: "2025-01-02T00:00:00.000Z",
-  last: "2025-02-02T00:00:00.000Z",
-  tools: [{ key: "audio-to-video", count: 12 }],
-  sources: [{ key: "auto", count: 12 }],
-  formats: [{ key: "mp3", count: 12 }],
-  days: [{ key: "2025-02-02", count: 5 }],
+const press = async (customId: string, init: Parameters<typeof fake>[0] = {}) => {
+  const made = fake({ customId, ...init });
+  await dispatch(buttonRoutes, made.ctx as never);
+  return made.log;
 };
-async function withWorker(
-  database: PreferencesStore,
-  work: (calls: string[]) => Promise<void>,
-) {
-  const previous = Deno.env.get("STREAM"), previousApi = Deno.env.get("API");
-  const originalFetch = globalThis.fetch;
-  const calls: string[] = [];
-  Deno.env.set("STREAM", "http://worker.example");
-  Deno.env.set("API", "https://cms.example");
-  globalThis.fetch = (url, init) => {
-    const request = new Request(url, init);
-    calls.push(`${request.method} ${new URL(request.url).pathname}`);
-    assert.equal(
-      request.headers.get("Authorization"),
-      "Bearer synthetic-settings-token",
-    );
-    return new URL(request.url).pathname.startsWith("/metrics/")
-      ? handleMetrics(request, () => database, () => true, (() =>
-        Promise.resolve(Response.json({
-          data: [{
-            count: { id: 12 },
-            sum: { input_size: 2048, output_size: 4096, file_duration: 90 },
-            max: { date_created: summary.last },
-            countDistinct: { user_id: 4 },
-            type: "auto",
-            tool: "audio-to-video",
-            audio_format: "mp3",
-            channel_id: "300",
-          }],
-        }))) as typeof fetch)
-      : handleChannelSettings(request, () => database, () => true);
-  };
-  try {
-    await work(calls);
-  } finally {
-    globalThis.fetch = originalFetch;
-    if (previous === undefined) Deno.env.delete("STREAM");
-    else Deno.env.set("STREAM", previous);
-    if (previousApi === undefined) Deno.env.delete("API");
-    else Deno.env.set("API", previousApi);
-  }
-}
 
-Deno.test("auto-convert setting needs Manage Server, applies per channel and resets to the default", async () => {
-  const database = new PreferencesStore(":memory:");
-  const store = new ChannelSettingsStore(database);
-  try {
-    await withWorker(database, async (calls) => {
-      const denied = context({ state: "off" });
-      await runAutoConvert(denied.ctx);
-      assert.equal(calls.length, 0);
-      assert.match(denied.replies[0].content, /Manage Server/);
-      assert.deepEqual(denied.deferred, [true]);
+Deno.test("auto-convert panel needs Manage Server, applies per channel and resets to the default", async () => {
+  await withWorker(async ({ database, calls }) => {
+    const store = new ChannelSettingsStore(database);
+    const denied = await press("mv:auto:server:off");
+    assert.ok(calls.every((call) => !call.startsWith("PATCH")));
+    assert.match(plainText(denied.last), /Not saved\..*Manage Server/);
+    assert.equal(denied.last.flags, COMPONENTS_V2);
+    assert.deepEqual(denied.last.allowed_mentions.parse, []);
 
-      const channel = context({ state: "off", channel: { id: "300" } }, 32n);
-      await runAutoConvert(channel.ctx);
-      assert.deepEqual(store.get("200").channels, {
-        "300": { autoConvert: false },
-      });
-      assert.match(channel.replies[0].content, /Server default: On/);
-      assert.match(channel.replies[0].content, /This channel: Off/);
-      assert.match(channel.replies[0].content, /<#300> Off/);
-      assert.deepEqual(channel.replies[0].allowed_mentions.parse, []);
-
-      await runAutoConvert(context({ state: "off" }, 8n).ctx);
-      assert.deepEqual(store.get("200").server, { autoConvert: false });
-      await runAutoConvert(
-        context({ state: "on", channel: { id: "301" } }, 32n).ctx,
-      );
-
-      // A thread follows its parent; ordinary members can view but not list overrides.
-      const viewer = context({}, 0n, {
-        channelId: "999",
-        interaction: { channel: { isThread: () => true, parentId: "301" } },
-      });
-      await runAutoConvert(viewer.ctx);
-      assert.match(viewer.replies[0].content, /Server default: Off/);
-      assert.match(viewer.replies[0].content, /This channel: On/);
-      assert.doesNotMatch(viewer.replies[0].content, /<#30/);
-
-      await runAutoConvert(
-        context({ state: "default", channel: { id: "300" } }, 32n).ctx,
-      );
-      await runAutoConvert(context({ state: "default" }, 32n).ctx);
-      assert.deepEqual(store.get("200"), {
-        server: {},
-        channels: { "301": { autoConvert: true } },
-      });
-
-      const dm = context({ state: "off" }, 32n, { guildId: undefined });
-      const before = calls.length;
-      await runAutoConvert(dm.ctx);
-      assert.equal(calls.length, before);
-      assert.match(dm.replies[0].content, /inside a server/);
+    const channel = await press("mv:auto:set:300:off", { permissions: 32n });
+    assert.deepEqual(store.get("200").channels, {
+      "300": { autoConvert: false },
     });
-  } finally {
-    database.close();
-  }
+    const text = plainText(channel.last);
+    assert.match(text, /\*\*Server default\*\*\nOn in every channel/);
+    assert.match(text, /\*\*Channel\*\* <#300>\nOff/);
+    assert.match(text, /<#300> Off/);
+    // The buttons for the channel on show keep pointing at that channel.
+    assert.ok(customIds(channel.last).includes("mv:auto:set:300:default"));
+
+    await press("mv:auto:server:off", { permissions: 8n });
+    assert.deepEqual(store.get("200").server, { autoConvert: false });
+    await press("mv:auto:set:301:on", { permissions: 32n });
+
+    // A thread follows its parent; ordinary members can view but not list overrides.
+    const viewer = fake({ channelId: "999", thread: { parentId: "301" } });
+    await runSettings(viewer.ctx, "auto");
+    const seen = plainText(viewer.log.last);
+    assert.match(seen, /\*\*Server default\*\*\nOff in every channel/);
+    assert.match(seen, /\*\*Channel\*\* <#301>\nOn/);
+    assert.doesNotMatch(seen, /Channels with their own setting/);
+    assert.match(seen, /needs the Manage Server permission/);
+
+    // Choosing another channel only changes what is shown.
+    const picked = fake({ customId: "mv:auto:chan", values: ["300"] });
+    const before = calls.filter((call) => call.startsWith("PATCH")).length;
+    await dispatch(channelRoutes, picked.ctx as never);
+    assert.match(plainText(picked.log.last), /\*\*Channel\*\* <#300>\nOff/);
+    assert.equal(
+      calls.filter((call) => call.startsWith("PATCH")).length,
+      before,
+    );
+
+    await press("mv:auto:set:300:default", { permissions: 32n });
+    await press("mv:auto:server:on", { permissions: 32n });
+    assert.deepEqual(store.get("200"), {
+      server: { autoConvert: true },
+      channels: { "301": { autoConvert: true } },
+    });
+
+    const dm = fake({ guildId: null, permissions: 32n });
+    const requests = calls.length;
+    await runSettings(dm.ctx, "auto");
+    assert.equal(calls.length, requests);
+    assert.match(plainText(dm.log.last), /inside a server/);
+    const forged = await press("mv:auto:set:300:off", {
+      guildId: null,
+      permissions: 32n,
+    });
+    assert.match(plainText(forged.last), /inside a server/);
+  });
 });
 Deno.test("automatic conversion follows channel, thread parent and server settings and fails closed", async () => {
   const settings = {
@@ -206,50 +139,86 @@ Deno.test("stats stay private unless shared, and options need the right permissi
     "server",
     "options",
   ]);
-  const database = new PreferencesStore(":memory:");
-  try {
-    await withWorker(database, async (calls) => {
-      const mine = context({});
-      await runStats(mine.ctx, "user");
-      assert.deepEqual(mine.deferred, [true]);
-      assert.match(mine.replies[0].content, /Your MPEG-V usage/);
-      assert.match(mine.replies[0].content, /Jobs: \*\*12\*\*/);
-      assert.match(mine.replies[0].content, /Only you can see these/);
-      assert.deepEqual(mine.replies[0].allowed_mentions.parse, []);
+  await withWorker(async ({ database, calls }) => {
+    const mine = fake({ options: { private: true } });
+    await runStats(mine.ctx, "user");
+    assert.deepEqual(mine.log.deferred, [true]);
+    assert.match(plainText(mine.log.last), /Your MPEG-V usage/);
+    assert.match(plainText(mine.log.last), /Jobs: \*\*12\*\*/);
+    assert.match(plainText(mine.log.last), /Only you can see these/);
+    assert.deepEqual(mine.log.last.allowed_mentions.parse, []);
+    assert.equal(mine.log.last.flags, COMPONENTS_V2);
 
-      const member = context({});
-      await runStats(member.ctx, "guild");
-      assert.match(member.replies[0].content, /private/);
-      assert.equal(calls.at(-1), "GET /metrics/guild/200");
+    const member = fake();
+    await runStats(member.ctx, "guild");
+    assert.match(plainText(member.log.last), /private/);
+    assert.equal(calls.at(-1), "GET /metrics/guild/200");
 
-      const manager = context({}, 32n);
-      await runStats(manager.ctx, "guild");
-      assert.match(manager.replies[0].content, /This server's MPEG-V usage/);
-      assert.match(manager.replies[0].content, /Busiest channels: <#300> 12/);
+    // A server that has not shared its stats does not get them posted: the
+    // public "working" note goes and the manager is answered privately.
+    const manager = fake({ permissions: 32n });
+    await runStats(manager.ctx, "guild");
+    assert.deepEqual([manager.log.deferred, manager.log.deleted], [[false], 1]);
+    assert.ok(manager.log.last.flags & EPHEMERAL);
+    assert.match(plainText(manager.log.last), /Only people who can manage/);
+    assert.match(plainText(manager.log.last), /This server's MPEG-V usage/);
+    assert.match(plainText(manager.log.last), /Busiest channels: <#300> 12/);
 
-      const refused = context({ scope: "guild", public: true });
-      await runStatsOptions(refused.ctx);
-      assert.match(refused.replies[0].content, /Manage Server/);
-      await runStatsOptions(context({ scope: "guild", public: true }, 32n).ctx);
-      assert.equal(
-        new MetricOptionsStore(database).get("guild", "200").public,
-        true,
-      );
-      const shared = context({});
-      await runStats(shared.ctx, "guild");
-      assert.match(shared.replies[0].content, /Anyone with the link/);
+    const options = fake();
+    await runStatsOptions(options.ctx);
+    assert.match(plainText(options.log.last), /Share my totals/);
+    // Recording is not a choice, so the panel has no switch for it.
+    assert.doesNotMatch(plainText(options.log.last), /Record my usage/);
+    assert.ok(
+      customIds(options.log.last).every((id) => !id.includes("recording")),
+    );
+    assert.ok(customIds(options.log.last).includes("mv:stats:opt:guild:public:1"));
 
-      const optOut = context({ recording: false });
-      await runStatsOptions(optOut.ctx);
-      assert.match(optOut.replies[0].content, /Recording: Off/);
-      assert.equal(
-        new MetricOptionsStore(database).get("user", "100").recording,
-        false,
-      );
-    });
-  } finally {
-    database.close();
-  }
+    const refused = await press("mv:stats:opt:guild:public:1");
+    assert.match(plainText(refused.last), /Manage Server/);
+    assert.equal(
+      new MetricOptionsStore(database).get("guild", "200").public,
+      false,
+    );
+    await press("mv:stats:opt:guild:public:1", { permissions: 32n });
+    assert.equal(
+      new MetricOptionsStore(database).get("guild", "200").public,
+      true,
+    );
+    // Once shared, anyone's `/stats server` is posted for the channel.
+    const shared = fake();
+    await runStats(shared.ctx, "guild");
+    assert.equal(shared.log.deleted, 0);
+    assert.equal(shared.log.last.flags, COMPONENTS_V2);
+    assert.match(plainText(shared.log.last), /Anyone with the link/);
+    assert.doesNotMatch(plainText(shared.log.last), /Options/);
+    assert.ok(customIds(shared.log.last).includes("mv:del:100"));
+
+    // A recording switch left on a panel from before the option was removed
+    // saves nothing.
+    const saves = calls.filter((call) => call.startsWith("PATCH")).length;
+    const old = await press("mv:stats:opt:user:recording:0");
+    assert.equal(old.replies.length, 1);
+    assert.equal(
+      calls.filter((call) => call.startsWith("PATCH")).length,
+      saves,
+    );
+
+    // Someone else's numbers are shown only once they shared them.
+    const menu = new UserStats();
+    assert.equal(menu.toJSON().type, 2);
+    const target = { id: "101", username: "some*one", bot: false };
+    const hidden = fake({ extra: { target } });
+    const requests = calls.length;
+    await menu.run(hidden.ctx as never);
+    assert.match(plainText(hidden.log.last), /some\\\*one.*has not shared/);
+    assert.deepEqual(calls.slice(requests), ["GET /metrics/user/101"]);
+    new MetricOptionsStore(database).patch("user", "101", { public: true });
+    const open = fake({ extra: { target } });
+    await menu.run(open.ctx as never);
+    assert.match(plainText(open.log.last), /MPEG-V usage of some\\\*one/);
+    assert.ok(!customIds(open.log.last).includes("mv:set:open:stats"));
+  });
   assert.equal(
     siteUrl("/settings", { guild: "200" }, "https://example.com/x"),
     "https://example.com/settings?guild=200",

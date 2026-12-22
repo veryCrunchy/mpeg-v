@@ -9,8 +9,11 @@ import {
   SubCommand,
 } from "seyfert";
 import { ALLOWED_EXTENSIONS } from "utils/general.ts";
-import { generateVideo, isValidAudioFile } from "utils/generateVideo.ts";
+import { errorReply } from "utils/error.ts";
+import { isValidAudioFile, videoReply } from "utils/generateVideo.ts";
 import { audioVideoOptions, audioVideoOverrides } from "utils/preferences.ts";
+import { begin, deliver, placement } from "utils/posting.ts";
+import { failureText, notice } from "utils/ui.ts";
 
 const options = {
   file: createAttachmentOption({
@@ -18,7 +21,7 @@ const options = {
     required: true,
   }),
   private: createBooleanOption({
-    description: "If you don't want the message to be visible to others",
+    description: "Show the result only to you (default: everyone here sees it)",
     required: false,
   }),
   ...audioVideoOptions,
@@ -32,38 +35,45 @@ const options = {
 @Options(options)
 class Video extends SubCommand {
   override async run(ctx: CommandContext<typeof options>) {
-    await ctx.deferReply(!!ctx.options.private);
-
     const audio = ctx.options.file;
-
-    const filteredFiles = isValidAudioFile(audio.filename);
-    if (!filteredFiles) {
-      throw new Error(
-        `Choose an audio file: ${ALLOWED_EXTENSIONS.join(", ")}.`,
+    // Mistakes in what was typed are answered privately, before anything is posted.
+    let overrides;
+    try {
+      if (!isValidAudioFile(audio.filename)) {
+        throw new Error(
+          `Choose an audio file: ${ALLOWED_EXTENSIONS.join(", ")}.`,
+        );
+      }
+      overrides = audioVideoOverrides(ctx.options);
+    } catch (error) {
+      return ctx.write(
+        notice(failureText(error, "Check the options and try again."), {
+          tone: "error",
+        }),
       );
     }
-
-    const [attachment, res] = await generateVideo(
-      audio,
+    const place = placement(ctx, { private: ctx.options.private === true });
+    await begin(ctx, place);
+    return deliver(
       ctx,
-      "slash",
-      audioVideoOverrides(ctx.options),
+      place,
+      await videoReply(ctx, {
+        file: audio,
+        type: "slash",
+        ownerId: ctx.author.id,
+        ephemeral: place.ephemeral,
+        overrides,
+        // A failure is told to the person who asked, never to the channel.
+      }).catch((error) => errorReply(error)),
     );
-
-    const conversionTime = res.headers.get("Conversion-Time");
-    return ctx.editOrReply({
-      content: `\`${audio.filename}\`\n-# Completed in ${
-        Number(conversionTime) / 1000
-      } seconds`,
-      files: [attachment],
-      allowed_mentions: { parse: [] },
-    });
   }
 }
 
 @Declare({
   name: "generate",
   description: "Generate ...",
+  integrationTypes: ["GuildInstall", "UserInstall"],
+  contexts: ["Guild", "BotDM", "PrivateChannel"],
 })
 @Options([Video])
 export default class ParentCommand extends Command {}

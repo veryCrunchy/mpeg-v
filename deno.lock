@@ -1,13 +1,28 @@
 {
   "version": "5",
   "specifiers": {
+    "jsr:@std/assert@*": "1.0.19",
+    "jsr:@std/internal@^1.0.12": "1.0.14",
     "npm:@discordjs/voice@0.19.2": "0.19.2_opusscript@0.1.1",
+    "npm:@resvg/resvg-wasm@2.6.2": "2.6.2",
     "npm:@types/node@*": "22.12.0",
     "npm:fflate@0.8.3": "0.8.3",
     "npm:opusscript@~0.1.1": "0.1.1",
     "npm:pdf-lib@1.17.1": "1.17.1",
     "npm:prism-media@^1.3.5": "1.3.5_opusscript@0.1.1",
-    "npm:seyfert@6.2.1": "6.2.1"
+    "npm:seyfert@6.2.1": "6.2.1",
+    "npm:shazamio-core@1.3.1": "1.3.1"
+  },
+  "jsr": {
+    "@std/assert@1.0.19": {
+      "integrity": "eaada96ee120cb980bc47e040f82814d786fe8162ecc53c91d8df60b8755991e",
+      "dependencies": [
+        "jsr:@std/internal"
+      ]
+    },
+    "@std/internal@1.0.14": {
+      "integrity": "291516b3d4c35024d6ffbc0a9df5bf4c64116e05b50012cf846710152d2ffdf7"
+    }
   },
   "npm": {
     "@discordjs/voice@0.19.2_opusscript@0.1.1": {
@@ -59,6 +74,9 @@
       "dependencies": [
         "pako"
       ]
+    },
+    "@resvg/resvg-wasm@2.6.2": {
+      "integrity": "sha512-FqALmHI8D4o6lk/LRWDnhw95z5eO+eAa6ORjVg09YRR7BkcM6oPHU9uyC0gtQG5vpFLvgpeU4+zEAz2H8APHNw=="
     },
     "@snazzah/davey-android-arm-eabi@0.1.12": {
       "integrity": "sha512-6VC/an+Sx5dI5skb+90rYcIB1jhm48Rl0nDaw0UNT4bz1rMjpVfmmZqeocYXMq96IdbBMlE6OTKGcBm2C3gkQg==",
@@ -203,6 +221,9 @@
       "integrity": "sha512-OjDNa3zykx3znW1jc1gKCE7178Db2Q1qvUPVE8kHUiEkA2G1IqYmN8+N5VJwQFjuln9eaZ18ZjoC1NQwWTTpnA==",
       "bin": true
     },
+    "shazamio-core@1.3.1": {
+      "integrity": "sha512-wzYxaL+Tzj4hv5UO1kCbJSjnL02rfcPqxtklf2vg1ykwE1U/FXpB83SRTS4/0OU2uTcVcvQN+xTqzwZQl4CIMg=="
+    },
     "tslib@1.14.1": {
       "integrity": "sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg=="
     },
@@ -218,6 +239,7 @@
   },
   "workspace": {
     "dependencies": [
+      "npm:@resvg/resvg-wasm@2.6.2",
       "npm:fflate@0.8.3",
       "npm:pdf-lib@1.17.1"
     ],
@@ -233,7 +255,8 @@
       },
       "apps/serve": {
         "dependencies": [
-          "jsr:@std/assert@1"
+          "jsr:@std/assert@1",
+          "npm:shazamio-core@1.3.1"
         ]
       }
     }

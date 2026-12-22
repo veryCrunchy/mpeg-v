@@ -1,35 +1,49 @@
-import { } from "seyfert";
-import { AnyContext, Embed } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types/index.js";
-import { COLORS } from "utils/embed.ts";
+import { BlockedError } from "utils/generateVideo.ts";
+import { siteUrl } from "utils/activity.ts";
+import { link, notice, type Reply, send } from "utils/ui.ts";
 
-export const handleError = async (
-  ctx: AnyContext,
-  error: unknown,
-  ephemeral?: boolean,
-) => {
-  let err: Error
+const SUPPORT = "https://discord.gg/UeZ3KEbUUm";
 
-  if (error instanceof Error) {
-    err = error
-  } else {
-    err = new Error("Something went wrong", { cause: error })
-  }
+/** The card shown when a command fails. Blocked accounts get the terms instead of support. */
+export function errorReply(error: unknown, removedAt?: number): Reply {
+  const err = error instanceof Error
+    ? error
+    : new Error("Something went wrong", { cause: error });
+  const blocked = err instanceof BlockedError;
+  const terms = siteUrl("/terms");
+  return notice(typeof err.cause === "string" ? err.cause : "", {
+    title: err.message.slice(0, 200),
+    tone: "error",
+    hint: removedAt
+      ? `This message is removed <t:${removedAt}:R>.`
+      : undefined,
+    buttons: blocked
+      ? terms ? [link("Terms of service", terms)] : []
+      : [link("Get help", SUPPORT)],
+  });
+}
 
-  const m = await ctx.editOrReply({
-    embeds: [
-      new Embed().setColor(COLORS["error"])
-        .setTitle(
-          err.message).setDescription(
-            (typeof err.cause === "string" ? `${err.cause}\n` : "" +
-              "-# If this issue persists, please let us know in our [Discord Server](https://discord.gg/UeZ3KEbUUm)") +
-            (ephemeral
-              ? ""
-              : `\n-# This message will be deleted in <t:${Math.round(Date.now() / 1000 + 15)}:R>`)),
-    ],
-    flags: MessageFlags.Ephemeral,
-  }, true);
-  setTimeout(() => {
-    m.delete();
-  }, 15000);
+interface ErrorContext {
+  interaction?: { replied?: boolean };
+  editOrReply(body: Reply, fetchReply?: boolean): unknown;
+  deleteResponse?(): Promise<unknown>;
+}
+export const handleError = async (ctx: ErrorContext, error: unknown) => {
+  const removedAt = Math.round(Date.now() / 1000 + 15);
+  const publicReply = async () => {
+    const message = await ctx.editOrReply(
+      { ...errorReply(error, removedAt), flags: MessageFlags.IsComponentsV2 },
+      true,
+    ) as { flags?: number } | undefined;
+    // A reply that turned out private stays until the person dismisses it.
+    if ((message?.flags ?? 0) & MessageFlags.Ephemeral) {
+      await send(ctx, errorReply(error));
+      return;
+    }
+    setTimeout(() => void ctx.deleteResponse?.().catch(() => {}), 15_000);
+  };
+  // Nothing sent yet: answer privately. Otherwise the visibility is already fixed.
+  if (!ctx.interaction?.replied) return send(ctx, errorReply(error));
+  return publicReply();
 };

@@ -11,13 +11,13 @@ import {
   type OptionsRecord,
   SubCommand,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types/index.js";
 import { audioVideoOptions, audioVideoOverrides } from "utils/preferences.ts";
 import {
   type FileCommandInput,
   fileJobs,
   runFileCommand,
 } from "utils/fileJobs.ts";
+import { notice } from "utils/ui.ts";
 import type {
   FileOperation,
   FileToolOptions,
@@ -28,7 +28,7 @@ const file = createAttachmentOption({
   required: true,
 });
 const visibility = createBooleanOption({
-  description: "Post the result publicly (default: only you can see it)",
+  description: "Show the result only to you (default: everyone here sees it)",
 });
 const extraFiles = Object.fromEntries(
   [2, 3, 4, 5].map(
@@ -74,7 +74,7 @@ function tool(
   keys: Record<string, keyof FileToolOptions>,
 ) {
   @Declare({ name, description, ignore: IgnoreCommand.Message })
-  @Options({ file, ...options, public: visibility })
+  @Options({ file, ...options, private: visibility })
   class FileTool extends SubCommand {
     override run(ctx: CommandContext) {
       const values = ctx.options as unknown as FileCommandInput;
@@ -246,13 +246,11 @@ export const fileSubcommands = [
 })
 class CancelFile extends SubCommand {
   override run(ctx: CommandContext) {
-    return ctx.write({
-      content: fileJobs.cancel(ctx.author.id)
+    return ctx.write(notice(
+      fileJobs.cancel(ctx.author.id)
         ? "Cancelling your file job…"
         : "You have no file job running.",
-      flags: MessageFlags.Ephemeral,
-      allowed_mentions: { parse: [] },
-    });
+    ));
   }
 }
 

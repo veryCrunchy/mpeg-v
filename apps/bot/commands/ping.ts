@@ -1,5 +1,5 @@
 import { Command, type CommandContext, Declare, IgnoreCommand } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types/index.js";
+import { notice } from "utils/ui.ts";
 
 @Declare({
   name: "ping",
@@ -9,10 +9,10 @@ import { MessageFlags } from "seyfert/lib/types/index.js";
 export default class PingCommand extends Command {
   override async run(ctx: CommandContext) {
     // Average latency between existing connections
-    const ping = ctx.client.latency;
-    await ctx.write({
-      content: `The latency is \`${ping}\`ms | ${Deno.env.get("HOSTNAME")}`,
-      flags: MessageFlags.Ephemeral,
-    });
+    await ctx.write(
+      notice(`Latency to Discord: \`${ctx.client.latency}\` ms`, {
+        hint: Deno.env.get("HOSTNAME"),
+      }),
+    );
   }
 }

@@ -158,6 +158,11 @@ export async function convertAudio(
         "veryfast",
         "-crf",
         "28",
+        // The filter tints in BT.601 video range; say so, so players agree.
+        "-colorspace",
+        "smpte170m",
+        "-color_range",
+        "tv",
         "-c:a",
         "aac",
         "-b:a",

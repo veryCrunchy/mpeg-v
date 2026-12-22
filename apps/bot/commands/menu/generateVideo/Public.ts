@@ -1,19 +1,11 @@
-import {
-  Declare,
-  MenuCommandContext,
-  MessageCommandInteraction,
-} from "seyfert";
-import { GenerateVideoBase } from "./Base.ts";
+import { Declare } from "seyfert";
 import { ApplicationCommandType } from "seyfert/lib/types/index.js";
+import { GenerateVideoBase } from "./Base.ts";
 
 @Declare({
   name: "Generate Video",
   integrationTypes: ["GuildInstall", "UserInstall"],
+  contexts: ["Guild", "BotDM", "PrivateChannel"],
   type: ApplicationCommandType.Message,
 })
-export default class GenerateVideoPublic extends GenerateVideoBase {
-  override async run(ctx: MenuCommandContext<MessageCommandInteraction>) {
-    await ctx.deferReply();
-    return super.run(ctx);
-  }
-}
+export default class GenerateVideoPublic extends GenerateVideoBase {}

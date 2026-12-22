@@ -1,10 +1,15 @@
 import { createEvent } from "seyfert";
 import {
   BlockedError,
-  generateVideo,
   isValidAudioFile,
+  videoReply,
 } from "utils/generateVideo.ts";
 import { autoConvertEnabled } from "utils/channelSettings.ts";
+import { cid } from "utils/customId.ts";
+import { button, notice, remember } from "utils/ui.ts";
+
+// Replies are threaded under the audio without pinging whoever posted it.
+const quiet = { parse: [] as never[], replied_user: false };
 
 export default createEvent({
   data: { name: "messageCreate" },
@@ -24,21 +29,30 @@ export default createEvent({
     }
     for (const file of files) {
       try {
-        const [attachment, res] = await generateVideo(file, message, "auto");
-        await message.reply({
-          content: `Completed in ${
-            Number(res.headers.get("Conversion-Time")) / 1000
-          } seconds`,
-          files: [attachment],
-          allowed_mentions: { parse: [], replied_user: false },
+        const body = await videoReply(message, {
+          file,
+          type: "auto",
+          ownerId: message.author.id,
+          ephemeral: false,
+          message: { id: message.id, channelId: message.channelId },
         });
+        remember(
+          await message.reply({ ...body, allowed_mentions: quiet }),
+          body,
+        );
       } catch (error) {
         // Blocked accounts and servers get no automatic replies at all.
         if (error instanceof BlockedError) return;
         await message.reply({
-          content:
-            "This audio could not be converted. Try a smaller file or use /generate video for details.",
-          allowed_mentions: { parse: [], replied_user: false },
+          ...notice(
+            "This audio could not be converted. Try a smaller file, or use `/generate video` to see why.",
+            {
+              tone: "error",
+              ephemeral: false,
+              buttons: [button("Delete", cid("del", message.author.id))],
+            },
+          ),
+          allowed_mentions: quiet,
         });
       }
     }

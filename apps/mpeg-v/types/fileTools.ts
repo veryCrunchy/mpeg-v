@@ -38,6 +38,8 @@ export interface FileToolRequest {
   maxOutputBytes: number;
   /** channelId is only used for usage statistics. */
   actor?: { userId: string; guildId?: string; channelId?: string };
+  /** How the job was started, for usage statistics. Defaults to a slash command. */
+  source?: "slash" | "menu" | "button";
 }
 export function validateFileRequest(value: unknown): FileToolRequest {
   if (!value || typeof value !== "object") {
@@ -66,6 +68,10 @@ export function validateFileRequest(value: unknown): FileToolRequest {
     !Number.isInteger(request.maxOutputBytes) || request.maxOutputBytes < 1 ||
     request.maxOutputBytes > 100 * 1024 * 1024
   ) throw new Error("Invalid output limit.");
+  if (
+    request.source !== undefined &&
+    !["slash", "menu", "button"].includes(request.source)
+  ) throw new Error("Invalid job source.");
   const options = request.options ?? {};
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new Error("Invalid tool options.");

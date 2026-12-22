@@ -19,6 +19,21 @@ const client = new WorkerClient({
       }
     }
   },
+  // Buttons, menus and modals report failures the same way commands do.
+  components: {
+    defaults: {
+      onRunError(ctx, error) {
+        return handleError(ctx, error)
+      }
+    }
+  },
+  modals: {
+    defaults: {
+      onRunError(ctx, error) {
+        return handleError(ctx, error)
+      }
+    }
+  },
 });
 
 client.setServices({

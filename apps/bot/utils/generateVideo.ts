@@ -1,9 +1,12 @@
 import { ConversionLogs, GenerateVideoRequest } from "@mpeg-v/types";
 import { Authorization, determineSizeLimit } from "@mpeg-v/utils";
-import { AttachmentBuilder, Message, MessageCommandInteraction } from "seyfert";
+import { AttachmentBuilder } from "seyfert";
 import { ALLOWED_EXTENSIONS } from "utils/general.ts";
-import { CommandContext, MenuCommandContext } from "seyfert";
 import type { AudioVideoSettings } from "../../web/utils/core/audioVideo.ts";
+import { sized } from "utils/resultFiles.ts";
+import { lookFromHeader, videoResult } from "utils/results.ts";
+import { recentSources } from "utils/sources.ts";
+import type { Reply } from "utils/ui.ts";
 
 /** The worker refused this account or server. See the terms of service. */
 export class BlockedError extends Error {
@@ -47,30 +50,46 @@ export function formatFileSize(size: number): string {
   return size.toFixed(2) + " " + units[i];
 }
 
+/**
+ * Whatever started the conversion: a command, a menu entry, a button, a modal
+ * or (for automatic replies) the message itself, which has no interaction.
+ */
+export interface ConversionContext {
+  guildId?: string;
+  channelId: string;
+  author: { id: string };
+  guild(): Promise<unknown>;
+  interaction?: { attachmentSizeLimit?: number; createdAt: Date };
+  createdAt?: Date;
+}
+export interface GeneratedVideo {
+  file: AttachmentBuilder;
+  filename: string;
+  milliseconds: number;
+  /** The look used once saved defaults were applied, when the worker reports it. */
+  look?: AudioVideoSettings;
+}
+
 export async function generateVideo(
   file: { filename: string; url: string; id: string },
-  ctx: CommandContext | MenuCommandContext<MessageCommandInteraction> | Message,
+  ctx: ConversionContext,
   type: ConversionLogs["type"],
   audioVideo?: Partial<AudioVideoSettings>,
-): Promise<[AttachmentBuilder, Response]> {
-  const guild = ctx.guildId ? await ctx.guild() : undefined;
-  const discordLimit = ctx instanceof Message
-    ? undefined
-    : ctx.interaction?.attachmentSizeLimit;
+): Promise<GeneratedVideo> {
+  const guild = ctx.guildId
+    ? await ctx.guild() as { premiumTier?: number } | undefined
+    : undefined;
+  const discordLimit = ctx.interaction?.attachmentSizeLimit;
   const outputLimit = Number.isInteger(discordLimit) && discordLimit! > 0
     ? Math.min(discordLimit!, 100 * 1024 * 1024)
     : determineSizeLimit(guild?.premiumTier || 0);
 
-  let date_created;
-  if (ctx instanceof Message) {
-    date_created = ctx.createdAt;
-  } else {
-    date_created = ctx.interaction.createdAt;
-  }
-
   const data: GenerateVideoRequest = {
     url: file.url,
-    logs: { date_created, type },
+    logs: {
+      date_created: ctx.interaction?.createdAt ?? ctx.createdAt ?? new Date(),
+      type,
+    },
     tier_limit: guild?.premiumTier || 0,
     max_output_bytes: outputLimit,
     actor: {
@@ -112,17 +131,61 @@ export async function generateVideo(
   }
 
   if (res.ok && res.body) {
-    const attachment = new AttachmentBuilder({
-      type: "buffer",
-      resolvable: res.body,
-      filename: file.id + ".mp4",
-    });
-
-    return [attachment, res];
+    const filename = file.id + ".mp4";
+    return {
+      file: sized(
+        new AttachmentBuilder({
+          type: "buffer",
+          resolvable: res.body,
+          filename,
+        }),
+        Number(res.headers.get("Content-Length")),
+      ),
+      filename,
+      milliseconds: Number(res.headers.get("Conversion-Time")),
+      look: lookFromHeader(res.headers.get("X-Audio-Video")),
+    };
   } else {
     await res.body?.cancel();
     throw new Error("Failed to generate video", {
       cause: res.statusText,
     });
   }
+}
+
+export interface VideoJob {
+  file: { id: string; url: string; filename: string; size?: number };
+  type: ConversionLogs["type"];
+  /** Who may change the look of the result or delete it. */
+  ownerId: string;
+  ephemeral: boolean;
+  /** The message holding the audio, when the bot can read it again later. */
+  message?: { id: string; channelId: string; url?: string };
+  overrides?: Partial<AudioVideoSettings>;
+}
+/** Converts one audio file and builds the reply that shows the video. */
+export async function videoReply(
+  ctx: ConversionContext,
+  job: VideoJob,
+): Promise<Reply> {
+  const video = await generateVideo(job.file, ctx, job.type, job.overrides);
+  // Lets "Change look" find the same audio again without asking for it.
+  recentSources.remember({
+    id: job.file.id,
+    url: job.file.url,
+    filename: job.file.filename,
+    size: job.file.size,
+  });
+  return videoResult({
+    ...video,
+    name: job.file.filename,
+    ownerId: job.ownerId,
+    ephemeral: job.ephemeral,
+    source: {
+      attachmentId: job.file.id,
+      channelId: job.message?.channelId,
+      messageId: job.message?.id,
+    },
+    jumpUrl: job.message?.url,
+  });
 }

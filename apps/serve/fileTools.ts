@@ -6,8 +6,8 @@ import { validateAttachmentUrl } from "./generate.ts";
 import { errorResponse, HttpError, readJson, readLimited } from "./http.ts";
 import { withConversionSlot } from "./converter.ts";
 import { convertNative } from "./nativeFiles.ts";
-import { preferencesStore } from "./preferencesStore.ts";
-import { assertAllowed } from "./blockStore.ts";
+import { settingsStore } from "./settings.ts";
+import { assertAllowed, resolveLook } from "./settingsStore.ts";
 import { inputFormat, recordJob, recording } from "./metrics.ts";
 import { resolveAudioVideo } from "../web/utils/core/audioVideo.ts";
 import {
@@ -78,7 +78,8 @@ export async function processBotFiles(
   const operation = request.operation;
   if (operation === "audio" && options.format === "waveform") {
     options.audioVideo = request.actor
-      ? preferencesStore().resolve(
+      ? await resolveLook(
+        settingsStore(),
         request.actor.userId,
         request.actor.guildId,
         options.audioVideo,
@@ -207,7 +208,7 @@ export async function handleFileTools(req: Request): Promise<Response> {
       throw new HttpError(400, (error as Error).message);
     }
     // Refuse blocked actors before taking a conversion slot.
-    assertAllowed(request.actor);
+    await assertAllowed(request.actor, settingsStore);
     return await withConversionSlot(async () => {
       const urls = request.files.map((file) => validateAttachmentUrl(file.url));
       const signal = AbortSignal.any([
@@ -254,7 +255,7 @@ export async function handleFileTools(req: Request): Promise<Response> {
         if (recording() && request.actor) {
           void recordJob({
             tool: request.operation,
-            type: "slash",
+            type: request.source ?? "slash",
             format: inputFormat(request.files[0]!.name),
             userId: request.actor.userId,
             guildId: request.actor.guildId,
