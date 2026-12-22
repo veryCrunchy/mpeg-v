@@ -52,7 +52,7 @@ async function persist(reset = false) {
 onMounted(() => { useSaved(); if (props.connected) { target.value = "user"; void reload(); } });
 watch(() => props.connected, connected => { connectionVersion++; saved.value = undefined; target.value = connected ? "user" : "device"; if (connected) void reload(); else useSaved(); });
 watch(target, useSaved);
-const styles: [AudioVideoSettings["visualization"], string][] = [["wave", "Wave"], ["filled", "Filled"], ["dots", "Dots"], ["bars", "Bars"]];
+const styles: [AudioVideoSettings["visualization"], string][] = [["wave", "Wave"], ["filled", "Filled"], ["dots", "Dots"], ["bars", "Bars"], ["classic", "Classic"]];
 const sizes: [AudioVideoSettings["size"], string][] = [["compact", "Compact"], ["standard", "Standard"], ["wide", "Wide"]];
 const rates: [AudioVideoSettings["fps"], string][] = [[15, "15"], [24, "24"], [30, "30"]];
 const bitrates: [AudioVideoSettings["bitrate"], string][] = [[64, "64"], [128, "128"], [192, "192"], [256, "256"]];

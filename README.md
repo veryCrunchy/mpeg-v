@@ -49,7 +49,7 @@ remain available for service clients; the browser workspace does not call them.
 | Tool | Supported work |
 | --- | --- |
 | Images | PNG, JPEG, WebP, GIF, BMP and browser-supported AVIF to PNG/JPEG/WebP; resize, quality, rotation, flipping and batches |
-| Audio to video | Local MP4 with waveform, filled wave, dots or frequency bars; colors, size, frame rate, audio quality and trimming |
+| Audio to video | Local MP4 with waveform, filled wave, dots, frequency bars or the classic filled wave with a line; colors, size, frame rate, audio quality and trimming |
 | Audio | MP3, WAV, FLAC, OGG Vorbis and M4A output; extract the first audio track from video; optional loudness normalization |
 | Video | MP4, WebM and animated GIF output; resize, quality, trimming, remove audio, PNG/JPEG frame capture |
 | PDF | Merge, select/reorder/duplicate pages, split into individual PDFs, rotate selected pages, images to PDF, PDF to PNG/JPEG, embedded text extraction |

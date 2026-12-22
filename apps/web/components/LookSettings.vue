@@ -34,7 +34,7 @@ const changed = computed(() => keys.filter((key) => draft.value[key] !== saved.v
 const editable = computed(() => props.scope === "user" || Boolean(loaded.value?.canManageServer));
 const locked = computed(() => !editable.value || pending.value);
 const rows: { key: Key; name: string; unit?: () => string; options?: readonly (readonly [Value, string])[]; swatches?: string[] }[] = [
-  { key: "visualization", name: "Style", options: [["wave", "Wave"], ["filled", "Filled"], ["dots", "Dots"], ["bars", "Bars"]] },
+  { key: "visualization", name: "Style", options: [["wave", "Wave"], ["filled", "Filled"], ["dots", "Dots"], ["bars", "Bars"], ["classic", "Classic"]] },
   { key: "color", name: "Colour", swatches: ["#ff7810", "#ff66e0", "#7a7dff", "#f0f0e9", "#3ddc97", "#4cc9f0", "#ffd166", "#ef476f"] },
   { key: "background", name: "Background", swatches: ["#101313", "#171919", "#000000", "#1c1e52", "#3a1240", "#42200a", "#f4f3ee", "#ffffff"] },
   { key: "size", name: "Size", unit: () => videoSizes[look.value.size].join(" × "), options: [["compact", "Compact"], ["standard", "Standard"], ["wide", "Wide"]] },

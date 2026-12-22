@@ -5,7 +5,7 @@
  * steps here follow what each named filter does to the sound and to the picture. The sound
  * comes from a low-rate decoded copy, so levels are close rather than exact.
  */
-import { videoSizes, visualizationFilter, type AudioVideoSettings } from "./core/audioVideo";
+import { lineColor, videoSizes, visualizationFilter, type AudioVideoSettings } from "./core/audioVideo";
 
 export type Look = Pick<AudioVideoSettings, "visualization" | "color" | "background" | "size" | "fps">;
 
@@ -45,6 +45,8 @@ export interface LookPlan {
   centred: boolean;
   /** The scaled-down trace is blurred, then made this many times stronger, to widen it. */
   soft?: Soft;
+  /** The wave is also filled in from the middle, at half strength, under the trace. */
+  under: boolean;
   /** Drawn frames per frame of video; the others are dropped. */
   step: number;
   /** Lines in the background colour that cut the picture into cells. */
@@ -89,6 +91,7 @@ export function lookPlan(look: Pick<Look, "visualization" | "size" | "fps">): Lo
     rows,
     centred: text.includes("mode=cline"),
     soft: sigma ? { sigma, steps, boost: numbers(text, /lut=y='min\(255,val\*([\d.]+)\)'/)[0] ?? 1 } : undefined,
+    under: text.includes("mode=line:"),
     step: numbers(text, /framestep=(\d+)/)[0] ?? 1,
     grid: w && h ? { x, y, w, h, t } : undefined,
     window: text.includes("showfreqs=") ? numbers(text, /win_size=(\d+)/)[0] ?? 2048 : 0,
@@ -108,13 +111,14 @@ interface Frame {
 }
 /**
  * What one frame shows, one number per grid column.
- * - trace: the row the wave is on (wave, dots). Neighbours are joined down the column, and
- *   `soft` says how a fine trace is blurred and strengthened into a line.
+ * - trace: the row the wave is on (wave, dots, classic). Neighbours are joined down the column,
+ *   and `soft` says how a fine trace is blurred and strengthened into a line. With `under` the
+ *   wave is filled in from the middle as well, at half strength, and the line takes its own colour.
  * - fill: how many rows the bar covers, centred on the middle (filled).
  * - bars: the bar's top edge in pixels from the top; `height` means no bar.
  */
 export type LookShape = Frame & (
-  | { kind: "trace"; at: Int16Array; soft?: Soft }
+  | { kind: "trace"; at: Int16Array; soft?: Soft; under?: boolean }
   | { kind: "fill"; reach: Int16Array }
   | { kind: "bars"; tops: Int16Array }
 );
@@ -395,7 +399,7 @@ export function lookShape(samples: Float32Array, rate: number, time: number, loo
   }
   return plan.centred
     ? { kind: "fill", width, height, columns, rows, grid, reach: values }
-    : { kind: "trace", width, height, columns, rows, grid, at: values, soft: plan.soft };
+    : { kind: "trace", width, height, columns, rows, grid, at: values, soft: plan.soft, ...(plan.under ? { under: true } : {}) };
 }
 
 /** Which squares of the grid a trace or fill lights, row by row. */
@@ -427,7 +431,26 @@ export function lookCells(shape: LookShape, into?: Uint8Array): Uint8Array {
 }
 
 const modulo = (value: number, by: number) => ((value % by) + by) % by;
-let spare: Uint8Array | undefined, blurred = new Float32Array(0);
+let spare: Uint8Array | undefined, blurred = new Float32Array(0), counted = new Uint8Array(0);
+
+/**
+ * The body of the classic look: every column filled from the middle row to the wave, scaled down
+ * with the rest and halved, and shown wherever the line over it is fainter.
+ */
+function underlay(out: Uint8ClampedArray, shape: LookShape & { kind: "trace" }) {
+  const { width, height, columns, rows } = shape;
+  const by = columns / width, down = rows / height, share = 255 / (by * down), middle = rows >> 1;
+  if (counted.length < width * height) counted = new Uint8Array(width * height);
+  const count = counted.fill(0, 0, width * height);
+  for (let column = 0; column < columns; column++) {
+    const to = Math.min(rows - 1, Math.max(0, shape.at[column]!)), x = Math.floor(column / by);
+    for (let row = Math.min(middle, to), last = Math.max(middle, to); row < last; row++) count[Math.floor(row / down) * width + x]!++;
+  }
+  for (let index = 0; index < width * height; index++) {
+    const body = Math.round(count[index]! * share) >> 1;
+    if (body > out[index]!) out[index] = body;
+  }
+}
 
 /** FFmpeg's `gblur` and the strengthening after it, on the rows from `top` to `bottom`. */
 function soften(out: Uint8ClampedArray, width: number, height: number, soft: Soft, top: number, bottom: number) {
@@ -516,6 +539,7 @@ export function lookCoverage(shape: LookShape, into?: Uint8ClampedArray): Uint8C
       }
     }
     if (shape.kind === "trace" && shape.soft && top <= bottom) soften(out, width, height, shape.soft, top, bottom);
+    if (shape.kind === "trace" && shape.under) underlay(out, shape);
     return out;
   }
   const across = width / columns, down = height / rows;
@@ -528,6 +552,39 @@ export function lookCoverage(shape: LookShape, into?: Uint8ClampedArray): Uint8C
 }
 
 const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+interface Ramp {
+  key: string;
+  /** The colour at each strength, as red, green and blue, and packed as one pixel. */
+  parts: [Float32Array, Float32Array, Float32Array];
+  bright: Float32Array;
+  packed: Uint32Array;
+}
+let ramp: Ramp | undefined;
+/**
+ * The colour each strength stands for. Most looks run from the background to the colour. The
+ * classic look reaches the colour halfway, where its body sits, and goes on to the line's colour.
+ */
+function rampOf(back: string, front: string, line?: string): Ramp {
+  const key = `${back}|${front}|${line}`;
+  if (ramp?.key === key) return ramp;
+  const from = channels(back), to = channels(front), over = line ? channels(line) : to;
+  const parts = [new Float32Array(256), new Float32Array(256), new Float32Array(256)] as Ramp["parts"];
+  const bright = new Float32Array(256), bytes = new Uint8Array(1024);
+  for (let strength = 0; strength < 256; strength++) {
+    for (let channel = 0; channel < 3; channel++) {
+      const value = !line
+        ? from[channel]! + (to[channel]! - from[channel]!) * strength / 255
+        : strength <= 127
+        ? from[channel]! + (to[channel]! - from[channel]!) * strength / 127
+        : to[channel]! + (over[channel]! - to[channel]!) * (strength - 127) / 128;
+      parts[channel]![strength] = value;
+      bytes[strength * 4 + channel] = Math.round(value);
+    }
+    bytes[strength * 4 + 3] = 255;
+    bright[strength] = 0.299 * parts[0][strength]! + 0.587 * parts[1][strength]! + 0.114 * parts[2][strength]!;
+  }
+  return ramp = { key, parts, bright, packed: new Uint32Array(bytes.buffer) };
+}
 /**
  * The frame as RGBA bytes, in the colours the video will hold. Video keeps colour at half the
  * sharpness of brightness, so a thin line of the colour comes out paler than a wide bar of it.
@@ -540,17 +597,16 @@ export function lookPixels(
 ): Uint8ClampedArray {
   const { width, height } = shape, strength = lookCoverage(shape, cover);
   const pixels = into?.length === width * height * 4 ? into : new Uint8ClampedArray(width * height * 4);
-  const front = channels(look.color), back = channels(look.background);
-  const change = front.map((value, channel) => value - back[channel]!);
-  // The part of the change that is brightness follows every pixel; the rest follows blocks of four.
-  const bright = 0.299 * change[0]! + 0.587 * change[1]! + 0.114 * change[2]!;
-  const tint = change.map((value) => value - bright);
+  const { parts: [reds, greens, blues], bright, packed } = rampOf(
+    look.background,
+    look.color,
+    shape.kind === "trace" && shape.under ? lineColor(look.color) : undefined,
+  );
   const whole = new Uint32Array(pixels.buffer, pixels.byteOffset, width * height);
-  const packed = (colour: number[]) => new Uint32Array(Uint8Array.of(colour[0]!, colour[1]!, colour[2]!, 255).buffer)[0]!;
-  const empty = packed(back), full = packed(front);
+  // Brightness follows every pixel; the colour itself follows blocks of four.
   let red = 0, green = 0, blue = 0;
   const put = (spot: number) => {
-    const light = strength[spot]! * bright / 255, to = spot * 4;
+    const light = bright[strength[spot]!]!, to = spot * 4;
     pixels[to] = red + light;
     pixels[to + 1] = green + light;
     pixels[to + 2] = blue + light;
@@ -559,16 +615,15 @@ export function lookPixels(
   // Video frames have even sides, so the blocks always fit.
   for (let y = 0; y + 1 < height; y += 2) {
     for (let x = 0; x + 1 < width; x += 2) {
-      const at = y * width + x, below = at + width;
-      const colour = strength[at]! + strength[at + 1]! + strength[below]! + strength[below + 1]!;
-      if (colour === 0 || colour === 1020) {
-        whole[at] = whole[at + 1] = whole[below] = whole[below + 1] = colour ? full : empty;
+      const at = y * width + x, below = at + width, first = strength[at]!;
+      if (first === strength[at + 1] && first === strength[below] && first === strength[below + 1]) {
+        whole[at] = whole[at + 1] = whole[below] = whole[below + 1] = packed[first]!;
         continue;
       }
-      const share = colour / 1020;
-      red = back[0]! + share * tint[0]!;
-      green = back[1]! + share * tint[1]!;
-      blue = back[2]! + share * tint[2]!;
+      const shared = Math.round((first + strength[at + 1]! + strength[below]! + strength[below + 1]!) / 4);
+      red = reds[shared]! - bright[shared]!;
+      green = greens[shared]! - bright[shared]!;
+      blue = blues[shared]! - bright[shared]!;
       put(at);
       put(at + 1);
       put(below);

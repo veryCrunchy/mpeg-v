@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { videoSizes, visualizationFilter, visualizationStyles } from "../utils/core/audioVideo";
+import { lineColor, videoSizes, visualizationFilter, visualizationStyles } from "../utils/core/audioVideo";
 import {
   lookCells,
   lookCoverage,
+  lookPixels,
   lookPlan,
   lookShape,
   lookSound,
@@ -32,7 +33,12 @@ test("the plan is read from the filter the converter runs", () => {
         const plan = lookPlan({ visualization, size, fps }), [width, height] = videoSizes[size];
         const level = plan.levels.map((pass) => `dynaudnorm=f=${pass.span * 1000}:g=${pass.size}:p=${pass.peak}:m=${pass.most}:b=1`).join();
         const grid = plan.grid && `drawgrid=x=${plan.grid.x}:y=${plan.grid.y}:w=${plan.grid.w}:h=${plan.grid.h}:t=${plan.grid.t}:c=black,lut=y='255*gt(val,127)'`;
-        const drawn = plan.window
+        const sound = `lowpass=f=${plan.cutoff},aresample=${plan.rate},${level}`;
+        const shape = (mode: string) => `showwaves=s=${plan.columns}x${plan.rows}:mode=${mode}:n=1:draw=full:colors=white,format=gray,scale=${width}:${height}:flags=area`;
+        const line = plan.soft && `gblur=sigma=${plan.soft.sigma}:steps=${plan.soft.steps},lut=y='min(255,val*${plan.soft.boost})'`;
+        const drawn = plan.under
+          ? `${sound},asplit[body][edge];[body]${shape("line")},lut=y='val*0.5'[under];[edge]${shape("p2p")},${line}[over];[under][over]blend=all_mode=lighten`
+          : plan.window
           ? `aresample=${plan.rate},${level},showfreqs=s=${plan.columns}x${plan.rows}:mode=bar:ascale=log:fscale=log:win_size=${plan.window}:rate=${fps}:averaging=${plan.averaging}:colors=white,extractplanes=r,crop=${plan.columns}:${height}:0:${plan.top},scale=${width}:${height}:flags=neighbor,${grid}`
           : `lowpass=f=${plan.cutoff},aresample=${plan.rate},${level},showwaves=s=${plan.columns}x${plan.rows}:mode=${plan.centred ? "cline" : "p2p"}:n=1:draw=full:colors=white,format=gray,` +
             (grid
@@ -134,6 +140,41 @@ test("the wave is a soft line a pixel or two thick", () => {
   assert.ok(lit[0]! >= 45 && lit.at(-1)! <= 54, `rows ${lit}`);
   const solid = column.filter((value) => value > 128).length;
   assert.ok(solid >= 1 && solid <= 3, `${solid} solid rows`);
+});
+
+test("the classic look is the wave filled in from the middle, with a line of its own colour on top", () => {
+  // A grid twice as fine as the picture: the wave four rows from the top, then four from the bottom.
+  const shape: LookShape = { kind: "trace", width: 2, height: 10, columns: 4, rows: 20, at: new Int16Array(4).fill(4), under: true };
+  const column = (from: LookShape) => Array.from({ length: 10 }, (_, y) => lookCoverage(from)[y * 2]);
+  // The body is half strength from the wave to the middle and no further; the line shows where it is stronger.
+  assert.deepEqual(column(shape), [0, 0, 128, 127, 127, 0, 0, 0, 0, 0]);
+  assert.deepEqual(column({ ...shape, at: new Int16Array(4).fill(16) }), [0, 0, 0, 0, 0, 127, 127, 127, 128, 0]);
+  // Without the body the same trace is only its line.
+  assert.deepEqual(column({ ...shape, under: false }), [0, 0, 128, 0, 0, 0, 0, 0, 0, 0]);
+
+  const style = look("classic"), frame = lookShape(tone(180, 0.4), rate, 1, style);
+  assert.ok(frame.kind === "trace" && frame.under && frame.soft);
+  const pixels = lookPixels(frame, style), strength = lookCoverage(frame);
+  const hex = (at: number) => "#" + [0, 1, 2].map((channel) => pixels[at * 4 + channel]!.toString(16).padStart(2, "0")).join("");
+  // Background where nothing is drawn, the colour in the body, the line's colour on the line.
+  assert.equal(hex(strength.indexOf(0)), style.background);
+  assert.equal(hex(Array.from(strength).findIndex((value, at) => value === 127 && strength[at + 1] === 127 && strength[at + 500] === 127 && strength[at + 501] === 127 && at % 2 === 0 && Math.floor(at / 500) % 2 === 0)), style.color);
+  // A thin line keeps its brightness and part of its colour: greener than the orange under it.
+  const line = strength.indexOf(255);
+  assert.equal(lineColor(style.color), "#bfff75");
+  assert.ok(line >= 0 && pixels[line * 4 + 1]! > 0x89 + 40, hex(line));
+});
+
+test("the classic line is the colour turned as green sat beside orange, and a grey only changes in lightness", () => {
+  // The first videos drew #9cf42f over #fc7828.
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(lineColor("#fc7828").slice(at, at + 2), 16));
+  assert.ok(green! > red! && red! > blue!, lineColor("#fc7828"));
+  assert.equal(lineColor("#ffffff"), "#b3b3b3");
+  assert.equal(lineColor("#000000"), "#4d4d4d");
+  for (const colour of ["#ff893a", "#3b82f6", "#22c55e", "#f472b6", "#808080"]) {
+    assert.match(lineColor(colour), /^#[a-f\d]{6}$/);
+    assert.notEqual(lineColor(colour), colour);
+  }
 });
 
 test("a pure pitch stands as one bar where FFmpeg's scale puts it", () => {

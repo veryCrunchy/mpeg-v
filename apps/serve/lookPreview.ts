@@ -63,8 +63,11 @@ export function previewArgs(look: AudioVideoSettings, format: PreviewFormat) {
     "1",
     "-filter_complex",
     format === "gif"
-      // Two colours and the blend between them: a small fixed palette, no dither noise.
-      ? `${filter};[v]trim=start_frame=${first}:end_frame=${last},setpts=PTS-STARTPTS,split[pa][pb];[pa]palettegen=max_colors=16:stats_mode=full:reserve_transparent=0[pal];[pb][pal]paletteuse=dither=none[out]`
+      // Two colours and the blend between them, three for the classic look:
+      // a small fixed palette, no dither noise.
+      ? `${filter};[v]trim=start_frame=${first}:end_frame=${last},setpts=PTS-STARTPTS,split[pa][pb];[pa]palettegen=max_colors=${
+        look.visualization === "classic" ? 32 : 16
+      }:stats_mode=full:reserve_transparent=0[pal];[pb][pal]paletteuse=dither=none[out]`
       : `${filter};[v]trim=start_frame=${still}:end_frame=${still + 1}[out]`,
     "-map",
     "[out]",

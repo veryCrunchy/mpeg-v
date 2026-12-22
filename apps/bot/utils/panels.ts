@@ -80,6 +80,7 @@ const styles: Record<AudioVideoSettings["visualization"], string> = {
   filled: "A solid wave",
   dots: "A wave drawn in chunky pixels",
   bars: "Frequency bars",
+  classic: "The original: a filled wave with a line on top",
 };
 const title = (value: string) => value[0]!.toUpperCase() + value.slice(1);
 /** How one setting's value reads to a person. */

@@ -36,7 +36,7 @@ export function describeLook(look: AudioVideoSettings): string {
  */
 export function parseLook(value: string): AudioVideoSettings | undefined {
   const match = value.match(
-    /(wave|filled|dots|bars) · (#[a-f\d]{6}) on (#[a-f\d]{6}) · (compact|standard|wide) · (15|24|30) fps · (64|128|192|256) kbps/i,
+    /(wave|filled|dots|bars|classic) · (#[a-f\d]{6}) on (#[a-f\d]{6}) · (compact|standard|wide) · (15|24|30) fps · (64|128|192|256) kbps/i,
   );
   if (!match) return undefined;
   try {

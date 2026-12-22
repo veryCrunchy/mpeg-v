@@ -8,6 +8,7 @@ import {
   type PreferenceScope,
   validateAudioVideoPatch,
   validDiscordId,
+  visualizationStyles,
 } from "../../web/utils/core/audioVideo.ts";
 
 /**
@@ -46,7 +47,7 @@ const suggest = (presets: Preset[]) => (interaction: Typing) =>
 export const audioVideoOptions = {
   visualization: createStringOption({
     description: "Audio visualization style",
-    choices: ["wave", "filled", "dots", "bars"].map((value) => ({
+    choices: visualizationStyles.map((value) => ({
       name: value,
       value,
     })),

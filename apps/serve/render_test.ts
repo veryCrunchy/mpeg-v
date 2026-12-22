@@ -102,7 +102,7 @@ Deno.test("the look filter draws every style at each size from validated values 
     standard: [500, 200],
     wide: [960, 360],
   });
-  for (const visualization of ["wave", "filled", "dots", "bars"] as const) {
+  for (const visualization of ["wave", "filled", "dots", "bars", "classic"] as const) {
     for (const size of ["compact", "standard", "wide"] as const) {
       const filter = visualizationFilter({ visualization, size, fps: 24 });
       const [width, height] = videoSizes[size];
@@ -121,6 +121,10 @@ Deno.test("the look filter draws every style at each size from validated values 
     /showfreqs=s=80x720:/,
   );
   assert.match(visualizationFilter({ visualization: "dots" }), /showwaves=s=50x10:/);
+  // The classic look draws the wave twice, filled and as a line, and tints the two apart.
+  const classic = visualizationFilter({ visualization: "classic" });
+  assert.match(classic, /mode=line:.*\[under\];.*mode=p2p:.*\[over\];\[under\]\[over\]blend=all_mode=lighten,split/);
+  assert.match(classic, /lutyuv=y='if\(lte\(val,127\),/);
   // Colours reach the filter as numbers worked out from the hex code.
   const tinted = visualizationFilter({ color: "#ffffff", background: "#000000" });
   assert.match(tinted, /lutyuv=y='16\.00\+val\*\(0\.85882\)':u='128\.00\+val\*\(0\.00000\)'/);
