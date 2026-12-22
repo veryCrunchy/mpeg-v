@@ -2,7 +2,7 @@
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
-import { TextSelection, type EditorState } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor, VueNodeViewRenderer } from "@tiptap/vue-3";
 import { BubbleMenu } from "@tiptap/vue-3/menus";
@@ -399,16 +399,29 @@ async function addFiles(files: File[], at?: number) {
       if (props.room.bytes.value + src.length > limit.roomBytes * 0.97) {
         throw new Error("This room is full. Remove something first.");
       }
-      const $at = at === undefined ? current.state.selection.$from : current.state.doc.resolve(at);
+      const $at = at === undefined
+        ? current.state.selection.$from
+        // Others may have shortened the text while the picture was made smaller.
+        : current.state.doc.resolve(Math.min(at, current.state.doc.content.size));
       // A table cell holds text only.
       for (let depth = $at.depth; depth > 0; depth--) {
         if ($at.node(depth).type.name === "table") throw new Error("Pictures go outside tables.");
       }
+      // A dropped picture goes under the line it was dropped on, not into the middle of a word.
+      if (at !== undefined) at = $at.parent.isTextblock ? $at.after() : $at.pos;
       const picture = { type: "image", attrs: { src, alt: file.name.replace(/\.[^.]+$/, "").slice(0, 300) || null } };
       const chain = current.chain().focus();
       const placed = at === undefined ? chain.insertContent(picture).run() : chain.insertContentAt(at, picture).run();
       if (!placed) throw new Error("This picture could not be added.");
       at = undefined;
+      // The new picture is left selected, and the next thing typed or added would
+      // take its place. The caret goes under it instead.
+      const { selection, doc } = current.state;
+      if (selection instanceof NodeSelection && selection.node.type.name === "image") {
+        const under = selection.to;
+        if (doc.resolve(under).nodeAfter?.isTextblock) current.commands.setTextSelection(under + 1);
+        else current.chain().insertContentAt(under, { type: "paragraph" }).setTextSelection(under + 1).run();
+      }
       props.room.bytes.value += src.length;
     }
   } catch (error) {

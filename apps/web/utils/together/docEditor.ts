@@ -333,6 +333,8 @@ export const DocTyping = Extension.create<DocTypingOptions>({
             const files = [...(event.dataTransfer?.files ?? [])];
             if (moved || !files.length) return false;
             event.preventDefault();
+            // The room around the document opens dropped files too. These are taken here.
+            event.stopPropagation();
             options.files(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos);
             return true;
           },
