@@ -1,0 +1,142 @@
+/* File sharing: the upload page, the download page and a request's own page. */
+.share-page {
+  max-width: 760px;
+}
+.share-upload,
+.share-download,
+.share-request {
+  display: grid;
+  gap: 14px;
+}
+.share-intro {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.share-ask {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.share-drop {
+  min-height: 240px;
+  padding: 24px;
+  cursor: pointer;
+}
+.share-drop[data-dragging] {
+  border-color: var(--ember);
+}
+.share-card {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.share-card .run {
+  margin-top: 0;
+  padding-top: 0;
+}
+.share-card .sign-in {
+  padding: 4px 0;
+}
+.share-name {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.share-state {
+  color: var(--text-2);
+}
+.share-heading {
+  margin-top: 14px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.share-facts {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+.share-facts div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 12px;
+}
+.share-facts dt {
+  color: var(--dim);
+}
+.share-facts dd {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.share-gone {
+  justify-items: start;
+  color: var(--text-2);
+}
+.share-gone svg {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.share-link-row {
+  display: flex;
+  gap: 8px;
+}
+.share-link-row .text-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  font-size: 13px;
+}
+.share-confirm,
+.share-report-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.share-report-form .select {
+  flex: 1 1 240px;
+}
+.share-report-form .text-input {
+  flex: 1 1 240px;
+  height: 36px;
+}
+.share-report {
+  justify-self: start;
+  padding: 0;
+  color: var(--dim);
+  font-weight: 500;
+}
+.share-report:hover:not(:disabled) {
+  background: none;
+  color: var(--cream);
+}
+.share-inline {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cream);
+  font: inherit;
+  text-decoration: underline;
+}
+.share-page .limits a {
+  color: var(--text-2);
+}
+.share-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.share-file-text {
+  display: grid;
+  flex: 1 1 260px;
+  min-width: 0;
+  gap: 2px;
+}
