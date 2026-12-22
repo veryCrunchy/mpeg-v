@@ -171,7 +171,7 @@ export function fences(code: NodeType) {
         const under = tr.mapping.map($now.after());
         const next = tr.doc.resolve(under).nodeAfter;
         // An empty line already under the block is the one to carry on in.
-        if (next?.type !== after.schema.nodes.paragraph || next.content.size) {
+        if (!next || next.type !== after.schema.nodes.paragraph || next.content.size) {
           tr.insert(under, after.schema.nodes.paragraph!.create());
         }
         return tr.setSelection(TextSelection.create(tr.doc, under + 1)).scrollIntoView();
