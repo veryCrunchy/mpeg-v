@@ -433,6 +433,20 @@ people's own devices are not recorded, and a usage record the CMS refuses is
 logged and dropped. The import copies a record only when the CMS has nothing for
 that owner or channel, so it can be run again safely.
 
+Setup needs a token that may change the data model. The token the worker and the
+bot run with day to day (`CMS_TOKEN`) should not be that one. It needs no more
+than this, and no access to the CMS's own app:
+
+| Collection | Allowed |
+|---|---|
+| `settings_preferences`, `settings_channels`, `settings_blocks`, `settings_stats` | read, create, update, delete |
+| `conversion_logs` | create, read |
+| `science_installs` | create |
+| `usage_estimates`, `bot_stats` | read |
+
+A missing permission shows in the worker's log as
+`Settings store: GET settings_preferences failed (403)`.
+
 The worker reuses what the CMS answered for `SETTINGS_CACHE_SECONDS` (30 by
 default, 0 to ask every time). A save through the worker shows at once; a change
 made in the CMS itself shows within that time. While the CMS cannot be reached,
