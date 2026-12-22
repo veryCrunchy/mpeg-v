@@ -13,16 +13,51 @@ Each result offers **Use in another tool**, which passes the file in memory:
 for example, render PDF pages, resize an image, then package it in a ZIP.
 There is no automatic upload or sign-in step between tools.
 
-The bot includes `/tools` and `/activity`. The primary entry-point command is
-registered only with `DISCORD_ACTIVITY_ENABLED=true`; leave it false for local
-development. Its handler and `/activity` send the initial `LAUNCH_ACTIVITY`
-callback without deferring. The Activity acknowledges the SDK ready handshake
+The bot includes `/tools`, `/help` and `/activity`. The primary entry-point
+command is registered only with `DISCORD_ACTIVITY_ENABLED=true`; leave it false
+for local development. Its handler, `/activity`, the **Open workspace** button on
+the help card and **Open in MPEG-V** all send the initial `LAUNCH_ACTIVITY`
+callback without deferring. When the flag is off, or Discord refuses the launch,
+the same interaction is answered with the private help card instead. The Activity acknowledges the SDK ready handshake
 when opened inside Discord, before the optional OAuth sharing flow. Closing the
 workspace aborts outstanding requests and clears its in-memory access token.
 
 Offline tests serialize the command definitions and exercise their callbacks
 without contacting Discord. Do not start the bot merely to inspect commands:
 its startup connects to the gateway and uploads command definitions.
+
+## Opening files from a message
+
+**Open in MPEG-V** in a message's Apps menu, and the button of the same name
+under a bot result, open that message's attachments in the Activity. Discord's
+launch callback carries no parameters, so the files travel separately:
+
+1. The bot sends the worker the attachment addresses, names, sizes and types,
+   plus the server, channel and message they came from
+   (`PUT /pending-open/{userId}`). Up to ten attachments totalling 100 MiB are
+   taken; the rest are counted as skipped. Only Discord attachment addresses are
+   accepted. Blocked accounts and servers are refused.
+2. The bot answers the interaction with `LAUNCH_ACTIVITY`. If the launch fails
+   the record is deleted again.
+3. Once the Activity has authenticated, it calls `POST /api/activity/inbox`. The
+   web server verifies the Discord token and collects the record for that
+   account (`POST /pending-open/{userId}/claim`). The browser receives names,
+   sizes and types, never the addresses.
+4. The Activity downloads each file from `GET /api/activity/file?id=…&index=…`.
+   The web server looks the record up under the verified account, checks the
+   address again and streams the bytes from Discord, so the Activity's content
+   security policy never has to allow Discord's CDN. Responses are always
+   `application/octet-stream` downloads and never exceed the listed size.
+
+The record lives in the worker's memory only. An uncollected record is dropped
+after ten minutes; a collected one stays downloadable for three minutes or until
+the Activity calls `DELETE /api/activity/inbox?id=…`. One record waits per
+person, and a newer one replaces it. Nothing is written to disk and file bytes
+are not stored anywhere on the way.
+
+In the workspace, `useActivityInbox(workspace).receive()` performs steps 3 and
+4 and resolves to the files as `File` objects with their source, or to `null`
+when nothing is waiting.
 
 ## Configure the application
 
@@ -62,9 +97,9 @@ client secret and worker token remain server-only.
 **Server settings** in the Activity header opens the per-channel automatic
 conversion settings for the current server without leaving the workspace. It
 needs the same connection, Manage Server to save, and `NUXT_DISCORD_BOT_TOKEN`
-on the web server to list channels. The website's `/settings` and `/stats` pages
-use an ordinary OAuth2 redirect instead of the SDK: register `<site>/settings`
-and `<site>/stats` as redirect URIs.
+on the web server to list channels. The website's own pages use an ordinary
+OAuth2 redirect instead of the SDK, all through one address: register
+`<site>/signin` as a redirect URI.
 
 Sharing uploads the converted bytes to Discord's Activity attachment endpoint,
 then opens `openShareMomentDialog`. Opening that dialog does not prove a message
@@ -88,6 +123,11 @@ Verify these on Discord desktop, web and mobile before enabling discovery:
 - A server manager can save defaults; ordinary members can read and use them but cannot edit them.
 - Two editors cannot silently overwrite each other's saved defaults; a stale save asks for reload.
 - Small Activity windows and mobile clients keep all controls reachable.
+- **Open in MPEG-V** on a message with attachments launches the Activity and
+  the files appear once it has connected; on a message without files it answers
+  privately and launches nothing.
+- Files opened this way are offered once: reopening the Activity does not load
+  them again.
 
 Browser verification alone cannot confirm the Discord iframe, its native file
 picker or final channel delivery. Discord may further restrict file sizes and

@@ -40,7 +40,7 @@ remain available for service clients; the browser workspace does not call them.
 | --- | --- |
 | `apps/web` | Nuxt landing page, browser image tools, Discord Activity and authenticated gateway |
 | `apps/serve` | Bounded file processing and translation session tracking |
-| `apps/bot` | Discord slash commands, attachment menus and automatic audio conversion |
+| `apps/bot` | Discord slash commands, message and user menus, settings panels and automatic audio conversion |
 | `apps/hooks` | Ed25519 request verification and signed ping responses |
 | `apps/mpeg-v` | Shared types and service helpers |
 
@@ -108,14 +108,82 @@ for its source, build instructions and codec licenses before distributing builds
 | `/file checksum` | SHA-256/384/512 and expected-hash comparison |
 | `/file info` | File size and SHA-256 report |
 | `/file cancel` | Cancel your active file job |
-| `/tools` | Tool directory and optional browser link |
+| `/generate video` | Waveform MP4 from an audio attachment, with optional one-time look options |
+| `/tools`, `/help` | What the bot can do, with buttons for the workspace and settings |
 | `/activity` | Launch the file workspace when the Activity is configured |
-| `/settings show` | View personal or server defaults and effective conversion settings |
-| `/settings audio-video` | Save selected audio-to-video defaults for yourself or a server |
-| `/settings reset` | Remove one saved setting or all overrides |
-| `/settings auto-convert` | View or change automatic audio conversion for the server or one channel |
+| `/settings look`, `/settings server`, `/settings auto-convert` | Open the settings panel on that tab |
 | `/stats me`, `/stats server` | Usage statistics for yourself or the server |
-| `/stats options` | Turn usage recording off, or share totals with a link |
+| `/stats options` | Choose who can see your totals and a server's |
+| `/share` | Send a file too large to attach: upload it on the website, and its download link is posted where the command ran |
+| `/request` | Ask for a file. Anyone, or one named person, uploads it on the website without knowing MPEG-V |
+
+All commands are registered for server and user installs and work in servers,
+direct messages and group chats.
+
+### Message and user menus
+
+Right-click or long-press a message or a person, then **Apps**:
+
+| Entry | On | What it does |
+| --- | --- | --- |
+| Open in MPEG-V | Message | Opens the message's attachments in the Activity. See [docs/discord-activity.md](docs/discord-activity.md#opening-files-from-a-message) |
+| Generate Video | Message | Waveform video for each audio attachment, posted publicly |
+| Generate Video (Private) | Message | The same, shown only to you |
+| Convert audio | Message | Private format menu for each audio or video attachment: MP3, M4A, OGG, FLAC, WAV or waveform video |
+| File info | Message | Size, type and SHA-256 of up to five attachments, shown only to you |
+| MPEG-V stats | User | That person's usage, if they share it; your own otherwise |
+
+**Open in MPEG-V** leaves the attachment addresses with the worker for the
+person who asked (`PUT /pending-open/{userId}`), then launches the Activity,
+which collects them through the website (`POST …/claim`, `GET …/{id}`,
+`DELETE …`). These routes need the API token. Records stay in the worker's
+memory for at most ten minutes, or three minutes once collected, and are never
+written to disk.
+
+### Replies and panels
+
+Every reply uses Discord's message components instead of plain text or embeds.
+Videos and images play in the message, other results are attached as a download
+card, and short reports such as checksums are shown inline. Replies never
+mention anyone.
+
+- **Waveform videos** state the look they used. **Change look** opens a form
+  (style, colours, size, frame rate) and converts the same audio again in the
+  same message; **Save look as my default** stores that look for the person who
+  presses it. Only whoever asked for a video can change its look.
+- While a changed look renders, the card says so and its buttons are off. A
+  failed render puts the card back and tells only the person who asked.
+- **Open in MPEG-V** under a waveform video opens the audio it was made from,
+  because every workspace tool starts from the audio. Once the audio can no
+  longer be found the video itself is opened. Under any other result it opens
+  the result. The bot notes what each result message holds for ten minutes, in
+  memory; after that it reads the file addresses from the message's components.
+- `/stats me`, `/stats server` and **MPEG-V stats** show a drawn chart with the
+  key numbers in words above it. A menu redraws it in place: last 30 days, last
+  12 months, all time, by tool, by format, by how jobs started.
+- The look tabs of **Settings** show the chosen look drawn over a built-in
+  sound, replaced with every change. `DISCORD_ANIMATED_PREVIEW=false` sends a
+  still frame instead of a looping picture.
+- **Delete** removes a public result, for whoever asked for it or anyone who can
+  manage messages. Private replies have **Dismiss**.
+- Running file jobs show a **Cancel** button, the same as `/file cancel`.
+- **Settings** is a private panel with tabs: your look, the server's look,
+  automatic conversion and stats. Values are chosen from menus; colours come
+  from presets or a colour form. Nothing has to be typed.
+- Errors are shown privately when nothing was posted yet. An error that replaces
+  a public reply removes itself after 15 seconds.
+
+To offer "Change look" again, the bot remembers the address and name of each
+audio attachment it converted for one hour, in memory. After that, or after a
+restart, it reads the original message again where it can; audio uploaded
+straight to a command has to be attached again.
+
+One person may ask for 12 drawn pictures (charts and previews) in 30 seconds.
+Past that, stats are shown in words and the look panel without its preview.
+
+Collapsible help topics, overflow menus and colour pickers are recent Discord
+components. `DISCORD_LATEST_COMPONENTS=false` replaces them with plain text,
+buttons and hex fields.
 
 File commands default to private responses. `public:true` explicitly posts the
 result publicly; it does not change visibility of an attachment already posted
@@ -137,14 +205,39 @@ one usage row; see [Usage statistics](#usage-statistics).
 The commands are implemented locally. Starting the real bot connects to Discord
 and uploads its commands, so offline checks must use `deno task test` instead.
 Keep `DISCORD_ACTIVITY_ENABLED=false` until the portal and hosting are ready.
-`WEB_PUBLIC_URL` optionally adds an HTTPS browser-toolbox link to `/tools`.
+`WEB_PUBLIC_URL` optionally adds an HTTPS browser-toolbox link to `/tools` and
+links to the website's settings, stats and terms pages on other replies.
+
+### Pictures for replies
+
+The worker draws the pictures the bot shows. Both routes need the API token and
+take JSON of at most 16 KiB.
+
+- `POST /render/stats` with `{ scope, id, view, title }` returns a 1200 × 704 PNG
+  of the usage card and its description in `X-Image-Description`. It reads the
+  same totals as `/metrics`, plus one grouped count per month for the monthly
+  views. Pictures are kept for a minute (128 entries, 24 MiB) and only while the
+  numbers behind them are unchanged.
+- `POST /render/look` with `{ look, format }` (`gif` or `png`) draws a look over
+  a built-in 2.4-second sound with the same filter as a real conversion. Two
+  renders run at once and further ones receive 429; each has 15 seconds and may
+  produce 6 MiB. Results are kept by look (96 entries, 48 MiB, six hours).
+
+The card is drawn with `@resvg/resvg-wasm` (MPL-2.0), which needs no system
+packages, using only the fonts in `apps/serve/assets/fonts`: Inter (Regular and
+SemiBold, from the Inter 4.1 release) and Unbounded Bold, both under the SIL
+Open Font License 1.1. Their licence texts are beside them.
 
 ### Existing audio conversion
 
 - Two worker jobs at once, including their downloads. Excess requests receive 429.
 - Audio input: 100 MiB for bot attachments, 25 MiB through the web gateway.
 - Audio duration: 15 minutes maximum; conversion timeout: two minutes.
-- Default audio output: 250 × 100 H.264 waveform at 15 fps with 128 kb/s stereo AAC; saved preferences and explicit command options can change it.
+- Default audio output: 500 × 100 H.264 waveform at 15 fps with 128 kb/s stereo AAC; saved preferences and explicit command options can change it.
+- A finished video is kept in memory for ten minutes (24 videos, 64 MiB, at most
+  16 MiB each), keyed by the attachment and the look. Asking for the same look
+  of the same file again returns it at once with `X-Result-Cache: hit` and is
+  not counted as another job.
 - Web output: 10 MiB. Bot commands use Discord's interaction-specific attachment
   limit up to a 100 MiB worker ceiling. Automatic replies retain the conservative
   10/50/100 MiB tier fallback when no interaction limit is available.
@@ -165,12 +258,12 @@ The bot replies to audio attachments with a waveform video. It reads only the
 attachment list of a message, never its text, and has no text-prefix commands.
 Servers decide where this happens:
 
-```text
-/settings auto-convert                              # view
-/settings auto-convert state:off                    # whole server
-/settings auto-convert state:on channel:#clips      # one channel
-/settings auto-convert state:default channel:#clips # follow the server again
-```
+`/settings auto-convert` opens a private panel. It shows the server default with
+a button to turn it on or off, and one channel at a time: pick the channel from
+the menu, then choose **Server default**, **On** or **Off** for it. The panel
+opens on the current channel (a thread's parent channel stands in for the
+thread). Members without Manage Server can look but not change, and only
+managers see the list of channels with their own setting.
 
 The same settings are on the website at `/settings` (sign in with Discord, pick a
 server) and in the Activity under **Server settings**. A channel's own setting
@@ -182,16 +275,39 @@ than convert where a server turned it off. `/generate video` and the message
 menu work everywhere regardless.
 
 The website reads a server's roles and channels with `NUXT_DISCORD_BOT_TOKEN`
-and needs `<site>/settings` and `<site>/stats` registered as OAuth2 redirects in
-the Developer Portal. Without the bot token, use the bot command instead.
+and needs `<site>/signin` registered as an OAuth2 redirect in the Developer
+Portal: every sign-in on the website returns through that one address. Without the bot token, use the bot command instead.
 
 ## Usage statistics
 
-A production worker (`ENV=production` with `API` set) records one row per
-finished bot job in the CMS collection `conversion_logs`: time, tool, how it was
-started, input extension, sizes, media length, processing time, user ID, server
-ID and channel ID. File names are no longer recorded (older rows still have
-them). Browser and Activity conversions are never recorded.
+A production worker (`ENV=production` with `API` set) records one row in the CMS
+collection `conversion_logs` for each thing the bot or the servers do for
+someone: time, tool, how it was started, input extension, sizes, media length,
+processing time, user ID, server ID and channel ID. File names are no longer
+recorded (older rows still have them).
+
+| What | `tool` | `type` (how it was started) |
+| --- | --- | --- |
+| Audio to video by the bot | `audio-to-video` | `auto`, `slash`, `menu`, `button` |
+| Bot file tools | `image`, `audio`, `video`, `pdf`, `archive`, `text`, `checksum`, `info` | `slash`, `menu`, `button` |
+| Song lookup | `recognise` | `slash`, `menu`, `web` |
+| "Open in MPEG-V", once the Activity collects the files | `open` | `menu` |
+| "Send to chat" and Discord's share dialog | `send` | `activity` |
+| A visit to a shared room, when the person leaves | `together` | `activity` |
+| A file uploaded with `/share` or to a request | `share` | `slash`, `web` |
+| A file asked for with `/request` | `request` | `slash` |
+| Audio uploaded to `/api/convert/audio` | `audio-to-video` | `web`, `activity` |
+| A tool run on the person's own device | the matching tool above | `web`, `activity` |
+
+A room visit keeps its length in `conversion_time` and the format `none`; the
+statistics show it as "Time in shared rooms", apart from processing time.
+
+Tools that run on a person's own device (the website toolbox and the Activity)
+are recorded for signed-in accounts unless they switch it off; nobody who is not
+signed in is recorded. The page reports the tool, the extension, sizes, media
+length and how long the run took, never a name or content. The default is the
+constant `recordDeviceToolsByDefault` in `apps/web/utils/core/metrics.ts`; a
+choice someone made stays as made when it changes.
 
 | View | Who can see it |
 | --- | --- |
@@ -199,10 +315,67 @@ them). Browser and Activity conversions are never recorded.
 | `/stats server`, website `/stats?guild=ID` | Members with Manage Server, or anyone once the server shares its totals |
 | Website `/stats` | Everyone: combined totals only |
 
-`/stats options recording:false` stops recording for an account or (for
-managers) a server; `public:true` shares totals by link. These choices are
-stored in the settings database, and the worker reads statistics from the CMS
-with short-lived caching. Deleting existing rows is a manual CMS task.
+Whatever the bot and the servers do is recorded; this cannot be switched off,
+because the records are what misuse checks rely on. `/stats options` opens a
+panel with switches to share an account's or (for managers) a server's totals by
+link, and for an account "Count tools I run on my own device". The website's
+Settings page and the Activity's settings have the same switches. The **MPEG-V
+stats** user menu shows another person's totals only while they share them.
+These choices are kept in the settings store, and the worker reads statistics
+from the CMS with short-lived caching. Deleting existing rows is a manual CMS
+task.
+
+## Sharing large files
+
+`/share` and `/request` hand over files that Discord will not take as an
+attachment. The bot answers with a link to the website's `/share` page, the
+file is uploaded there in pieces of 16 MiB, and the worker keeps it until it
+is deleted. The download page is `<site>/f/<id>`.
+
+- `/share` gives the sender a private card with an upload link for their
+  account only. When the upload finishes, the worker posts a card with a
+  Download button where the command was run. After Discord's 15 minutes for
+  replies, the upload page shows the link to paste instead.
+- `/request` posts a public card with an "Upload a file" button. Uploading
+  needs a Discord sign-in and nothing else. Only the person who asked can
+  download the file unless they chose `anyone`. The person who asked gets a
+  direct message from the bot when a file arrives. If that cannot be
+  delivered, the card in the channel calls them instead, and the file is on
+  their request page either way. The first 3 files of a request each bring a
+  message; later ones are told about together.
+- A file is deleted when its time is up (1 hour, 24 hours or 7 days), after
+  its first complete download where that was chosen, when its sender or the
+  person who asked deletes it, or when it is taken down. Uploads left
+  unfinished for 15 minutes are deleted, and the worker sweeps at start.
+- Anyone can report a file from its download page. Each report is logged with
+  the command that takes the file down.
+
+Files are kept in an S3-compatible bucket when `SHARE_S3_ENDPOINT`,
+`SHARE_S3_BUCKET`, `SHARE_S3_ACCESS_KEY` and `SHARE_S3_SECRET_KEY` are set on
+the worker, and in `SHARE_DIR` otherwise. With a bucket, uploads go to it in
+parts and downloads come from it in a stream, so a file is never held whole
+on the worker, and the facts about each file live in the bucket too. Give
+the bucket a rule that removes objects and unfinished uploads after 8 days,
+as a safety net. Run one worker per bucket or directory.
+
+The limits are named in `apps/web/utils/core/share.ts` and can be changed
+with the `SHARE_` variables in `apps/serve/.env.example`: 2 GiB per file,
+20 GiB in all, 3 shares or open requests and 4 GiB a day per account, one
+file per request.
+
+`DISCORD_BOT_TOKEN` on the worker is what lets it send the direct message and
+keep a request's card up to date after the first 15 minutes. The bot needs an
+HTTPS `WEB_PUBLIC_URL`, and the website needs its sign-in set up.
+
+```sh
+cd apps/serve
+deno task admin shares
+deno task admin reports
+deno task admin share remove abcdefghijklmnopqrstuvwxyz
+```
+
+`shares` lists what is stored, `reports` lists the reports, and
+`share remove` deletes a file, or a request with its files, at once.
 
 ## Blocking abuse
 
@@ -223,24 +396,60 @@ optional `{"reason"}` and `DELETE` on the same path, all behind the API token.
 
 ## Saved preferences
 
-The conversion worker owns a local SQLite database for personal and server
-audio-to-video preferences. It stores Discord IDs, selected settings and random
-revision tokens. It stores no files, OAuth tokens, display names or conversion
-history. Translation-session storage remains separate.
+The conversion worker keeps personal and server audio-to-video preferences,
+per-channel rules, blocks and the stats sharing choice in one settings store. It
+holds Discord IDs, selected settings and random revision tokens. It holds no
+files, OAuth tokens, display names or conversion history. Translation-session
+storage remains separate.
 
-The database is created automatically on first use and upgraded in place (schema 2 adds channel
-settings, statistics choices and blocks). Once upgraded, an older worker build
-refuses to open it. To initialize it without
+There are two stores behind the same interface (`apps/serve/settingsStore.ts`):
+
+| `SETTINGS_STORE` | Where settings live |
+|---|---|
+| `cms` | Four plain collections in the CMS: `settings_preferences`, `settings_channels`, `settings_blocks`, `settings_stats`. The default when `API` and `CMS_TOKEN` are both set (`API_TOKEN` stands in where the CMS still shares its token with the worker). |
+| `sqlite` | A local file, `apps/serve/.data/settings.sqlite` unless `SETTINGS_DATABASE` moves it. The default otherwise. |
+
+The CMS collections are flat tables with a text key, so moving to another
+database later means writing one more adapter with the same eleven methods and
+adding a case in `apps/serve/settings.ts`.
+
+To prepare the CMS (the token needs to be allowed to change the data model), and
+to copy settings out of an existing SQLite file:
+
+```sh
+cd apps/serve
+# Copy .env.example to .env first, with API and CMS_TOKEN filled in.
+deno task settings:setup --dry-run
+deno task settings:setup
+deno task settings:import path/to/settings.sqlite --dry-run
+deno task settings:import path/to/settings.sqlite
+```
+
+Setup only adds what is missing, so run it again after an update: it also adds
+newer fields (`settings_stats.record_device`) and brings `conversion_logs` up to
+date, with room for every `tool` and `type` value and, where those fields list
+choices, the newer ones. Until it has run, the worker keeps going: tools on
+people's own devices are not recorded, and a usage record the CMS refuses is
+logged and dropped. The import copies a record only when the CMS has nothing for
+that owner or channel, so it can be run again safely.
+
+The worker reuses what the CMS answered for `SETTINGS_CACHE_SECONDS` (30 by
+default, 0 to ask every time). A save through the worker shows at once; a change
+made in the CMS itself shows within that time. While the CMS cannot be reached,
+reads fall back to the last known value and saves fail with 503. An account or
+server never seen before cannot be checked against the block list during an
+outage, so its jobs are refused until the CMS is back.
+
+For SQLite, the file is created automatically on first use and upgraded in place.
+Once upgraded, an older worker build refuses to open it. To initialize it without
 starting the bot or connecting to Discord:
 
 ```sh
 cd apps/serve
-# Copy .env.example to .env first.
 deno task db:init
 ```
 
-The default is the ignored `apps/serve/.data/settings.sqlite`. Set
-`SETTINGS_DATABASE` to move it. The local web application's server connects using
+The local web application's server connects using
 `NUXT_PREFERENCES_URL=http://127.0.0.1:3000` and `NUXT_PREFERENCES_TOKEN` set to the
 worker's `API_TOKEN`. These credentials never go to the browser. Keep the worker
 bound to `HOST=127.0.0.1` for local development; a container's internal network
@@ -250,29 +459,29 @@ Settings apply in this order: built-in defaults, server defaults, personal
 overrides, then explicit conversion options. Resetting an individual personal
 setting restores inheritance for that field. For example:
 
-```text
-/settings audio-video scope:server visualization:bars color:#6eecb5 background:#10201a
-/settings audio-video scope:me size:wide fps:30
-/settings reset scope:me setting:color
-/settings show
-```
+`/settings look` and `/settings server` open the panel on the matching tab. Each
+of the six settings is a menu that shows the value in use and where it comes
+from; choosing **Use the server default** (or built-in default) clears that one
+setting. **Custom colour…** opens a form with a colour picker and a hex field.
+**Reset all** asks once more before clearing every saved choice.
 
 Personal settings belong to the invoking user. Server edits require Manage
 Server or Administrator permission; Activity requests verify membership and
-current permissions with Discord before writing. Settings commands always reply
-privately. Stored defaults apply to `/generate video`, attachment menus,
+current permissions with Discord before writing. The settings panel is always
+private, and every change is checked again when it is saved. Stored defaults apply to `/generate video`, attachment menus,
 automatic audio conversion and `/file audio format:waveform`. One-time command
 options do not modify saved settings.
 
 In the browser, **Save defaults → This device** stores only appearance options in
 localStorage. This is opt-in and can be reset from the same panel. Connect inside
 the Activity to load/save personal or server defaults. Browser saves remember
-all six displayed options; bot commands can save or reset individual fields.
+all six displayed options; the bot's panel saves or resets individual fields.
 Conversions still run entirely on the device. Discord authorization is needed
 only for account/server preferences and sharing, not for local work.
 
-SQLite uses WAL mode, transactional updates and revision checks to prevent stale
-edits from silently overwriting newer ones. A conflict requires reloading.
+Both stores use revision checks to prevent stale edits from silently overwriting
+newer ones. A conflict requires reloading. The SQLite store uses WAL mode and
+transactional updates.
 Corrupt, unreadable or unsupported database versions fail closed and are never
 replaced automatically. Use a persistent directory on one host, not a network
 filesystem or separately copied databases across replicas. Back up with SQLite's
