@@ -1,64 +1,27 @@
-import { Authorization, isAuthorized } from "@mpeg-v/utils";
+import { CmsAuthorization, isAuthorized } from "@mpeg-v/utils";
 import { ServeItem } from "@mpeg-v/types";
 import { validDiscordId } from "../web/utils/core/audioVideo.ts";
 import {
-  defaultMetricOptions,
+  deviceTools,
+  fileFormat,
   type MetricCount,
-  type MetricOptions,
+  metricOrigins,
   type MetricScope,
   metricSources,
   type MetricSummary,
   type MetricTarget,
   type MetricTool,
   metricTools,
+  validateDeviceRun,
   validateMetricOptions,
 } from "../web/utils/core/metrics.ts";
+import { withEstimates } from "./estimates.ts";
 import { errorResponse, HttpError, readJson } from "./http.ts";
-import { type PreferencesStore, preferencesStore } from "./preferencesStore.ts";
+import { settingsStore } from "./settings.ts";
+import type { SettingsStore } from "./settingsStore.ts";
 
-/** Each account's and server's choices about its usage statistics. */
-export class MetricOptionsStore {
-  constructor(private store: PreferencesStore) {}
-  private check(scope: MetricScope, id: string) {
-    if (!["user", "guild"].includes(scope) || !validDiscordId(id)) {
-      throw new HttpError(400, "Invalid stats owner.");
-    }
-  }
-  get(scope: MetricScope, id: string): MetricOptions {
-    this.check(scope, id);
-    const row = this.store.database.prepare(
-      "SELECT public, recording FROM metrics_options WHERE scope=? AND owner_id=?",
-    ).get(scope, id) as { public: number; recording: number } | undefined;
-    return row
-      ? { public: row.public === 1, recording: row.recording === 1 }
-      : { ...defaultMetricOptions };
-  }
-  patch(scope: MetricScope, id: string, input: unknown): MetricOptions {
-    this.check(scope, id);
-    const changes = validateMetricOptions(input);
-    return this.store.transaction(() => {
-      const next = { ...this.get(scope, id), ...changes };
-      if (
-        next.public === defaultMetricOptions.public &&
-        next.recording === defaultMetricOptions.recording
-      ) {
-        this.store.database.prepare(
-          "DELETE FROM metrics_options WHERE scope=? AND owner_id=?",
-        ).run(scope, id);
-      } else {
-        this.store.database.prepare(
-          "INSERT INTO metrics_options(scope,owner_id,public,recording) VALUES(?,?,?,?) ON CONFLICT(scope,owner_id) DO UPDATE SET public=excluded.public,recording=excluded.recording",
-        ).run(scope, id, Number(next.public), Number(next.recording));
-      }
-      return next;
-    });
-  }
-  /** A job is recorded only when neither its account nor its server opted out. */
-  records(userId: string, guildId?: string): boolean {
-    return this.get("user", userId).recording &&
-      (!guildId || this.get("guild", guildId).recording);
-  }
-}
+// The bot's tests read saved options through this name.
+export { MetricOptionsStore } from "./sqliteStore.ts";
 
 type Row = Record<string, unknown>;
 const collection = ServeItem.ConversionLogs;
@@ -74,7 +37,7 @@ async function cms(
   fetcher: typeof fetch,
 ): Promise<Row[]> {
   const base = Deno.env.get("API");
-  if (!base || !Authorization) {
+  if (!base || !CmsAuthorization) {
     throw new HttpError(503, "Usage statistics are unavailable.");
   }
   const params = new URLSearchParams();
@@ -86,7 +49,7 @@ async function cms(
     response = await fetcher(
       `${base.replace(/\/+$/, "")}/items/${collection}?${params}`,
       {
-        headers: { Authorization, Accept: "application/json" },
+        headers: { Authorization: CmsAuthorization, Accept: "application/json" },
         signal: AbortSignal.timeout(20_000),
       },
     );
@@ -149,7 +112,8 @@ export async function loadSummary(
     }, fetcher),
     grouped("type"),
     grouped("audio_format"),
-    grouped("tool"),
+    // The time per tool tells time in shared rooms apart from time spent on jobs.
+    grouped("tool", { "aggregate[sum]": "conversion_time" }),
     target === "guild"
       ? grouped("channel_id", { "filter[channel_id][_nnull]": "true" })
       : Promise.resolve([]),
@@ -185,17 +149,32 @@ export async function loadSummary(
     }
   }
   const first = field(row, "min", "date_created");
+  // A visit to a shared room is a record whose time is the length of the visit.
+  const roomMs = number(
+    field(
+      tools.find((item) => item.tool === "together"),
+      "sum",
+      "conversion_time",
+    ),
+  );
   return {
     total: number(field(row, "count", "id")),
     inputBytes: number(field(row, "sum", "input_size")),
     outputBytes: number(field(row, "sum", "output_size")),
     mediaMs: number(field(row, "sum", "file_duration")) * 1000,
-    processingMs: number(field(row, "sum", "conversion_time")),
+    processingMs: Math.max(
+      0,
+      number(field(row, "sum", "conversion_time")) - roomMs,
+    ),
+    roomMs,
     first: typeof first === "string" ? first : null,
     last: typeof last === "string" ? last : null,
     tools: counts(tools, "tool"),
     sources: counts(sources, "type"),
-    formats: counts(formats, "audio_format").slice(0, 8),
+    // "none" marks records that are not about a file, such as a room visit.
+    formats: counts(formats, "audio_format").filter((item) =>
+      item.key !== "none"
+    ).slice(0, 8),
     days,
     ...(target === "user"
       ? {}
@@ -229,7 +208,11 @@ export function cachedSummary(
   for (const [name, entry] of cache) {
     if (now - entry.at >= 300_000 || cache.size >= 500) cache.delete(name);
   }
-  const value = loadSummary(target, id, fetcher);
+  const value = target === "global"
+    ? loadSummary(target, id, fetcher).then((summary) =>
+      withEstimates(summary, fetcher, new Date(now))
+    )
+    : loadSummary(target, id, fetcher);
   cache.set(key, { at: now, value });
   value.catch(() => cache.delete(key));
   return value;
@@ -254,28 +237,26 @@ export interface JobRecord {
   bitrate?: number;
 }
 /** Lower-case extension of a file name, or "unknown". */
-export function inputFormat(name: unknown): string {
-  return String(name).match(/\.([a-z\d]{1,8})$/i)?.[1]?.toLowerCase() ??
-    "unknown";
-}
-/** Records one finished job in the CMS unless its account or server opted out. */
+export const inputFormat = fileFormat;
+/**
+ * Records one finished job in the CMS. Callers decide whether a record is
+ * due: what the server did always is, a tool run on someone's own device only
+ * for an account that has not switched that off. A record the CMS refuses is
+ * logged and never fails the job it describes.
+ */
 export async function recordJob(
   job: JobRecord,
-  getStore: () => PreferencesStore = preferencesStore,
   fetcher: typeof fetch = fetch,
 ): Promise<boolean> {
   const base = Deno.env.get("API");
   try {
     if (
-      !base || !Authorization || !validDiscordId(job.userId) ||
+      !base || !CmsAuthorization || !validDiscordId(job.userId) ||
       (job.guildId !== undefined && !validDiscordId(job.guildId)) ||
       !(metricTools as readonly string[]).includes(job.tool) ||
       !(metricSources as readonly string[]).includes(job.type) ||
       !/^[a-z\d]{1,8}$/.test(job.format)
     ) return false;
-    if (!new MetricOptionsStore(getStore()).records(job.userId, job.guildId)) {
-      return false;
-    }
     const whole = (value: number | undefined) =>
       Math.min(2_147_483_647, Math.max(0, Math.round(value ?? 0) || 0));
     const date = new Date(job.date ?? Date.now());
@@ -284,7 +265,7 @@ export async function recordJob(
       {
         method: "POST",
         headers: {
-          Authorization,
+          Authorization: CmsAuthorization,
           Accept: "application/json",
           "Content-Type": "application/json",
         },
@@ -332,11 +313,105 @@ export function recording() {
   return Deno.env.get("ENV") === "production" && Boolean(Deno.env.get("API"));
 }
 
+/** What the website's server may report: things only it knows happened. */
+const reported: readonly MetricTool[] = ["send", "together"];
+const figure = (value: unknown, limit: number) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 &&
+    value <= limit
+    ? value
+    : undefined;
+/**
+ * POST /metrics/record: a record from the website's server, which has already
+ * verified whose it is. Two kinds:
+ *
+ * - `{ kind: "device", userId, run }`: a tool that ran on the person's own
+ *   device. Recorded unless that account switched device tools off, which
+ *   is read here and never taken from the caller.
+ * - `{ kind: "server", userId, tool, origin, ... }`: something the website's
+ *   server did for the person (a file sent to chat, a visit to a shared
+ *   room). Always recorded.
+ *
+ * Answers `{ recorded, deviceTools? }`; `recorded` is false wherever usage is
+ * not being recorded at all.
+ */
+async function handleRecord(
+  req: Request,
+  getStore: () => SettingsStore,
+  record: (job: JobRecord) => Promise<boolean> | boolean,
+  enabled: () => boolean,
+): Promise<Response> {
+  if (req.method !== "POST") throw new HttpError(405, "Unsupported method.");
+  const body = await readJson(req);
+  if (
+    !body || typeof body !== "object" || !validDiscordId(body.userId) ||
+    (body.guildId !== undefined && !validDiscordId(body.guildId))
+  ) throw new HttpError(400, "Invalid usage record.");
+  const headers = { "Cache-Control": "no-store" };
+  const owner = {
+    userId: body.userId as string,
+    guildId: body.guildId as string | undefined,
+  };
+  if (body.kind === "device") {
+    let run;
+    try {
+      run = validateDeviceRun(body.run);
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
+    const { deviceTools: chosen } = await getStore().getStatsOptions(
+      "user",
+      owner.userId,
+    );
+    if (!chosen) {
+      return Response.json({ recorded: false, deviceTools: false }, {
+        headers,
+      });
+    }
+    return Response.json({
+      recorded: enabled() && await record({
+        ...owner,
+        tool: deviceTools[run.tool]!,
+        type: run.origin,
+        format: run.format,
+        milliseconds: run.milliseconds,
+        inputSize: run.inputSize,
+        outputSize: run.outputSize,
+        duration: run.duration,
+      }),
+      deviceTools: true,
+    }, { headers });
+  }
+  const milliseconds = figure(body.milliseconds, 2_147_483_647),
+    inputSize = figure(body.inputSize ?? 0, 2 ** 34),
+    outputSize = figure(body.outputSize ?? 0, 2 ** 34);
+  if (
+    body.kind !== "server" || !reported.includes(body.tool) ||
+    !(metricOrigins as readonly unknown[]).includes(body.origin) ||
+    typeof body.format !== "string" || !/^[a-z\d]{1,8}$/.test(body.format) ||
+    milliseconds === undefined || inputSize === undefined ||
+    outputSize === undefined
+  ) throw new HttpError(400, "Invalid usage record.");
+  return Response.json({
+    recorded: enabled() && await record({
+      ...owner,
+      tool: body.tool,
+      type: body.origin,
+      format: body.format,
+      channelId: validDiscordId(body.channelId) ? body.channelId : undefined,
+      milliseconds,
+      inputSize,
+      outputSize,
+    }),
+  }, { headers });
+}
+
 export async function handleMetrics(
   req: Request,
-  getStore: () => PreferencesStore = preferencesStore,
+  getStore: () => SettingsStore = settingsStore,
   authorized = isAuthorized,
   fetcher: typeof fetch = fetch,
+  /** Tests pass their own; left out, records go to the CMS while recording is on. */
+  record?: (job: JobRecord) => Promise<boolean> | boolean,
 ): Promise<Response> {
   // Internal route. The bot and web backends decide who may see which view.
   if (!authorized(req)) {
@@ -346,6 +421,14 @@ export async function handleMetrics(
     });
   }
   try {
+    if (new URL(req.url).pathname === "/metrics/record") {
+      return await handleRecord(
+        req,
+        getStore,
+        record ?? ((job) => recordJob(job, fetcher)),
+        record ? () => true : recording,
+      );
+    }
     const match = new URL(req.url).pathname.match(
       /^\/metrics\/(?:(global)|(user|guild)\/([1-9]\d{0,19}))$/,
     );
@@ -358,26 +441,29 @@ export async function handleMetrics(
       }, { headers });
     }
     const scope = match[2] as MetricScope, id = match[3]!;
-    const options = new MetricOptionsStore(getStore());
+    const store = getStore();
     if (req.method === "PATCH") {
       const body = await readJson(req);
+      let changes;
       try {
-        return Response.json({
-          options: options.patch(scope, id, body?.options),
-        }, { headers });
+        changes = validateMetricOptions(body?.options, scope);
       } catch (error) {
-        if (error instanceof HttpError) throw error;
         throw new HttpError(400, (error as Error).message);
       }
+      return Response.json({
+        options: await store.patchStatsOptions(scope, id, changes),
+      }, { headers });
     }
     if (req.method !== "GET") throw new HttpError(405, "Unsupported method.");
     // ?options=1 skips the CMS, for callers that only need the visibility choice.
     if (new URL(req.url).searchParams.has("options")) {
-      return Response.json({ options: options.get(scope, id) }, { headers });
+      return Response.json({
+        options: await store.getStatsOptions(scope, id),
+      }, { headers });
     }
     return Response.json({
       summary: await cachedSummary(scope, id, fetcher),
-      options: options.get(scope, id),
+      options: await store.getStatsOptions(scope, id),
     }, { headers });
   } catch (error) {
     return errorResponse(

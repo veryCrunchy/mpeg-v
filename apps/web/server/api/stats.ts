@@ -15,7 +15,7 @@ import {
  * GET ?scope=global            public totals, no sign-in
  * GET ?scope=user[&id=]        your own stats, or another account's if it made them public
  * GET ?scope=guild&id=         a server's stats for its managers, or anyone if public
- * PATCH { scope, guildId?, options }   change recording and visibility
+ * PATCH { scope, guildId?, options }   change who can see the totals
  */
 export default defineEventHandler(async (event) => {
   setHeader(event, "Cache-Control", "no-store");

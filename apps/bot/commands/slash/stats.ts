@@ -2,106 +2,82 @@ import {
   Command,
   type CommandContext,
   createBooleanOption,
-  createStringOption,
   Declare,
   IgnoreCommand,
   Options,
   SubCommand,
 } from "seyfert";
-import { settingsOwner } from "utils/preferences.ts";
-import { statsMessage, statsOptions, statsRequest } from "utils/stats.ts";
-import { siteUrl } from "utils/activity.ts";
-import type { MetricOptions } from "../../../web/utils/core/metrics.ts";
+import { panel, type PanelContext } from "utils/panelActions.ts";
+import {
+  begin,
+  deliver,
+  type DeliverContext,
+  type PlaceContext,
+  placement,
+} from "utils/posting.ts";
+import { manages } from "utils/preferences.ts";
+import { statsOptions } from "utils/stats.ts";
+import { statsReply, statsTitle } from "utils/statsView.ts";
+import { failureText, notice, type Reply, send } from "utils/ui.ts";
 
-const scope = createStringOption({
-  description: "Your own stats or this server's (default: me)",
-  choices: [{ name: "me", value: "user" }, { name: "server", value: "guild" }],
-});
-const note = (options: MetricOptions, server: boolean) =>
-  `-# ${
-    options.recording
-      ? "Recording is on."
-      : "Recording is off, so new jobs are not counted."
-  } ${
-    options.public
-      ? "Anyone with the link can see these totals."
-      : server
-      ? "Only people who can manage this server can see these."
-      : "Only you can see these."
-  } Change this with \`/stats options\`.`;
-const failure = (error: unknown) => ({
-  content: error instanceof Error && !/fetch|http|network/i.test(error.message)
-    ? error.message
-    : "Usage stats are unavailable. Try again later.",
-  allowed_mentions: { parse: [] as never[] },
-});
-const manages = (ctx: CommandContext) => {
-  const permissions = ctx.member?.permissions;
-  return Boolean(
-    permissions && typeof permissions !== "function" &&
-      permissions.has(["ManageGuild"]),
-  );
+interface StatsContext extends PanelContext {
+  interaction?: PanelContext["interaction"] & { replied?: boolean };
+  deferReply(ephemeral?: boolean): unknown;
+  editOrReply(body: Reply): unknown;
+}
+type ShownContext = StatsContext & PlaceContext & DeliverContext & {
+  author: { username?: string; globalName?: string | null };
+  options?: { private?: boolean };
 };
+const visibility = {
+  private: createBooleanOption({
+    description: "Show the stats only to you (default: everyone here sees them)",
+  }),
+};
+const failure = (error: unknown) =>
+  notice(failureText(error, "Usage stats are unavailable. Try again later."), {
+    tone: "error",
+  });
 
-export async function runStats(ctx: CommandContext, target: "user" | "guild") {
-  await ctx.deferReply(true);
+export async function runStats(ctx: ShownContext, target: "user" | "guild") {
+  const place = placement(ctx, { private: ctx.options?.private === true });
+  await begin(ctx, place);
   try {
+    let shared = !place.ephemeral;
     if (target === "guild") {
       if (!ctx.guildId) throw new Error("Use server stats inside a server.");
+      const open = (await statsOptions("guild", ctx.guildId)).public;
       // Members may view a server's stats only after a manager makes them public.
-      if (
-        !manages(ctx) && !(await statsOptions("guild", ctx.guildId)).public
-      ) {
+      if (!manages(ctx) && !open) {
         throw new Error(
           "This server's stats are private. Someone with Manage Server can view or share them.",
         );
       }
+      // A server that keeps its stats to its managers does not get them posted.
+      shared &&= open;
     }
-    const id = target === "guild" ? ctx.guildId! : ctx.author.id;
-    const view = await statsRequest(target, id);
-    const page = siteUrl("/stats", target === "guild" ? { guild: id } : {});
-    return await ctx.editOrReply({
-      content: `${
-        statsMessage(
-          target === "guild" ? "This server's MPEG-V usage" : "Your MPEG-V usage",
-          view.summary,
-        )
-      }\n${note(view.options, target === "guild")}${
-        page ? `\n[Open the stats page](${page})` : ""
-      }`,
-      allowed_mentions: { parse: [] },
-    });
+    // In a channel a person's card names them instead of saying "Your".
+    const owner = target === "guild" ? "server" : shared ? "other" : "me";
+    return await deliver(
+      ctx,
+      place,
+      await statsReply({
+        scope: target,
+        id: target === "guild" ? ctx.guildId! : ctx.author.id,
+        owner,
+        title: statsTitle(owner, ctx.author.globalName || ctx.author.username),
+        viewerId: ctx.author.id,
+        shared,
+      }),
+    );
   } catch (error) {
-    return ctx.editOrReply(failure(error));
+    // Told to the person who asked, never to the channel.
+    return deliver(ctx, place, failure(error));
   }
 }
-export async function runStatsOptions(ctx: CommandContext) {
+export async function runStatsOptions(ctx: StatsContext) {
   await ctx.deferReply(true);
-  try {
-    const input = ctx.options as {
-      scope?: "user" | "guild";
-      public?: boolean;
-      recording?: boolean;
-    };
-    const target = input.scope ?? "user";
-    const changes: Partial<MetricOptions> = {};
-    if (input.public !== undefined) changes.public = input.public;
-    if (input.recording !== undefined) changes.recording = input.recording;
-    const writing = Object.keys(changes).length > 0;
-    // Server choices need Manage Server; personal ones belong to the caller.
-    const id = settingsOwner(ctx, target, writing);
-    const options = await statsOptions(target, id, writing ? changes : undefined);
-    return await ctx.editOrReply({
-      content: `**${target === "guild" ? "Server" : "Your"} stats options${
-        writing ? " updated" : ""
-      }**\nRecording: ${options.recording ? "On" : "Off"}\nVisibility: ${
-        options.public ? "Public (anyone with the link)" : "Private"
-      }\n\nTurning recording off stops new jobs from being counted. It does not remove earlier records; see the privacy policy for how to have those deleted.`,
-      allowed_mentions: { parse: [] },
-    });
-  } catch (error) {
-    return ctx.editOrReply(failure(error));
-  }
+  return send(ctx, await panel(ctx, "stats"));
 }
 
 @Declare({
@@ -109,8 +85,9 @@ export async function runStatsOptions(ctx: CommandContext) {
   description: "See how you have used MPEG-V",
   ignore: IgnoreCommand.Message,
 })
+@Options(visibility)
 class MyStats extends SubCommand {
-  override run(ctx: CommandContext) {
+  override run(ctx: CommandContext<typeof visibility>) {
     return runStats(ctx, "user");
   }
 }
@@ -119,24 +96,16 @@ class MyStats extends SubCommand {
   description: "See how this server has used MPEG-V",
   ignore: IgnoreCommand.Message,
 })
+@Options(visibility)
 class ServerStats extends SubCommand {
-  override run(ctx: CommandContext) {
+  override run(ctx: CommandContext<typeof visibility>) {
     return runStats(ctx, "guild");
   }
 }
 @Declare({
   name: "options",
-  description: "Choose whether usage is recorded and who can see the stats",
+  description: "Choose who can see your stats and this server's",
   ignore: IgnoreCommand.Message,
-})
-@Options({
-  scope,
-  recording: createBooleanOption({
-    description: "Record new jobs for these stats",
-  }),
-  public: createBooleanOption({
-    description: "Let anyone with the link see the totals",
-  }),
 })
 class StatsOptions extends SubCommand {
   override run(ctx: CommandContext) {
