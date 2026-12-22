@@ -1,5 +1,6 @@
 import { AttachmentBuilder } from "seyfert";
 import type { AudioVideoSettings } from "../../web/utils/core/audioVideo.ts";
+import { flag } from "utils/flags.ts";
 import { pictureLimit } from "utils/rateLimit.ts";
 import { describeLook } from "utils/results.ts";
 import { workerBytes } from "utils/worker.ts";
@@ -14,7 +15,7 @@ export interface LookPreview {
  * DISCORD_ANIMATED_PREVIEW=false to send a still frame instead.
  */
 export const animatedPreview = () =>
-  Deno.env.get("DISCORD_ANIMATED_PREVIEW") !== "false";
+  flag("DISCORD_ANIMATED_PREVIEW", true);
 
 /** A short name that changes with the look, so a client never shows an older picture. */
 function previewName(look: AudioVideoSettings, format: string): string {

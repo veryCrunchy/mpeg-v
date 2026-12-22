@@ -6,21 +6,24 @@
  * more than that.
  */
 
+import { flagValue } from "./flags.ts";
+
 // Application flags: full access once verified, and the limited form small bots get.
 const MESSAGE_CONTENT = 1 << 18, MESSAGE_CONTENT_LIMITED = 1 << 19;
 
 /**
  * Whether this application may read message content. DISCORD_MESSAGE_CONTENT
- * settles it when set to "true" or "false"; otherwise Discord is asked. No
+ * settles it when set to true or false; otherwise Discord is asked. No
  * clear answer counts as no: the bot starts either way.
  */
 export async function messageContentGranted(
   token: string,
   fetcher: typeof fetch = fetch,
-  choice = Deno.env.get("DISCORD_MESSAGE_CONTENT")?.trim().toLowerCase(),
+  choice = Deno.env.get("DISCORD_MESSAGE_CONTENT"),
 ): Promise<boolean> {
-  if (choice === "true") return true;
-  if (choice === "false" || !token) return false;
+  const chosen = flagValue(choice);
+  if (chosen === true) return true;
+  if (chosen === false || !token) return false;
   try {
     const response = await fetcher("https://discord.com/api/v10/applications/@me", {
       headers: { Authorization: `Bot ${token}` },

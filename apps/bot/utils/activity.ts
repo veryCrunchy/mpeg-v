@@ -6,6 +6,7 @@ import {
   type RESTAPICollapsibleComponent,
 } from "seyfert/lib/types/index.js";
 import { cid } from "utils/customId.ts";
+import { flag } from "utils/flags.ts";
 import {
   button,
   container,
@@ -41,15 +42,14 @@ export function siteUrl(
 export function workspaceUrl(value = Deno.env.get("WEB_PUBLIC_URL")) {
   return siteUrl("/", {}, value);
 }
-export const activityEnabled = () =>
-  Deno.env.get("DISCORD_ACTIVITY_ENABLED") === "true";
+export const activityEnabled = () => flag("DISCORD_ACTIVITY_ENABLED", false);
 /**
  * Collapsible sections, overflow menus and colour pickers reached Discord in
  * December 2026. Set DISCORD_LATEST_COMPONENTS=false to fall back to components
  * every client version understands.
  */
 export const latestComponents = () =>
-  Deno.env.get("DISCORD_LATEST_COMPONENTS") !== "false";
+  flag("DISCORD_LATEST_COMPONENTS", true);
 
 const topics: [label: string, description: string, body: string][] = [
   [

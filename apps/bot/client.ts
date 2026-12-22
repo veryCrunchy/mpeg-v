@@ -3,6 +3,7 @@ import { handleError } from "utils/error.ts";
 import { handleVoiceGatewayPayload } from "utils/voiceTranslation.ts";
 import FileActivityEntry from "./activityEntry.ts";
 import { entryPointOf, keepAs } from "utils/entryPoint.ts";
+import { activityEnabled } from "utils/activity.ts";
 
 const client = new WorkerClient({
   handlePayload(_shardId, packet) {
@@ -45,7 +46,12 @@ client.setServices({
 // This will start the connection with the gateway and load commands, events, components and langs
 await client.start();
 try {
-  const wanted = Deno.env.get("DISCORD_ACTIVITY_ENABLED") === "true";
+  const wanted = activityEnabled();
+  console.info(
+    wanted
+      ? "The Activity is on: this bot provides its launch command."
+      : "The Activity is off. Set DISCORD_ACTIVITY_ENABLED=true to turn it on.",
+  );
   if (wanted) client.commands.entryPoint = new FileActivityEntry();
   else {
     // Discord refuses a command update that leaves out an Entry Point
