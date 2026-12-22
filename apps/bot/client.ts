@@ -2,6 +2,7 @@ import { ParseClient, WorkerAdapter, WorkerClient } from "seyfert";
 import { handleError } from "utils/error.ts";
 import { handleVoiceGatewayPayload } from "utils/voiceTranslation.ts";
 import FileActivityEntry from "./activityEntry.ts";
+import { entryPointOf, keepAs } from "utils/entryPoint.ts";
 
 const client = new WorkerClient({
   handlePayload(_shardId, packet) {
@@ -42,17 +43,34 @@ client.setServices({
   },
 });
 // This will start the connection with the gateway and load commands, events, components and langs
-await client
-  .start()
-  .then(async () => {
-    const activity = Deno.env.get("DISCORD_ACTIVITY_ENABLED") === "true";
-    if (activity) client.commands.entryPoint = new FileActivityEntry();
-    // The upload cache does not compare the entry point. Each mode keeps its
-    // own cache and drops the other one, so switching modes always uploads.
-    const caches = ["./commands.json", "./commands.activity.json"];
-    await Deno.remove(caches[activity ? 0 : 1]).catch(() => {});
-    return client.uploadCommands({ cachePath: caches[activity ? 1 : 0] });
-  });
+await client.start();
+try {
+  const wanted = Deno.env.get("DISCORD_ACTIVITY_ENABLED") === "true";
+  if (wanted) client.commands.entryPoint = new FileActivityEntry();
+  else {
+    // Discord refuses a command update that leaves out an Entry Point
+    // command the application already has, so that one is kept as it is.
+    const existing = entryPointOf(
+      await client.proxy.applications(client.applicationId).commands.get(),
+    );
+    if (existing) {
+      client.commands.entryPoint = keepAs(new FileActivityEntry(), existing);
+    }
+  }
+  const activity = Boolean(client.commands.entryPoint);
+  // The upload cache does not compare the entry point. Each mode keeps its
+  // own cache and drops the other one, so switching modes always uploads.
+  const caches = ["./commands.json", "./commands.activity.json"];
+  await Deno.remove(caches[activity ? 0 : 1]).catch(() => {});
+  await client.uploadCommands({ cachePath: caches[activity ? 1 : 0] });
+} catch (error) {
+  // The commands Discord already has keep working. A refused update must not
+  // take the bot down with it.
+  console.error(
+    "Commands were not updated:",
+    error instanceof Error ? error.message : error,
+  );
+}
 
 Deno.env.set("START_TIME", Date.now().toString());
 
