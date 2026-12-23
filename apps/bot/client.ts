@@ -1,9 +1,22 @@
-import { ParseClient, WorkerAdapter, WorkerClient } from "seyfert";
+import {
+  IgnoreCommand,
+  ParseClient,
+  WorkerAdapter,
+  WorkerClient,
+} from "seyfert";
 import { handleError } from "utils/error.ts";
 import { handleVoiceGatewayPayload } from "utils/voiceTranslation.ts";
 import FileActivityEntry from "./activityEntry.ts";
 import { entryPointOf, keepAs } from "utils/entryPoint.ts";
 import { activityEnabled } from "utils/activity.ts";
+import {
+  type CommandBody,
+  describe,
+  fingerprint,
+  heldBack,
+  reasonOf,
+  syncCommands,
+} from "utils/commandSync.ts";
 
 const client = new WorkerClient({
   handlePayload(_shardId, packet) {
@@ -46,36 +59,84 @@ client.setServices({
 // This will start the connection with the gateway and load commands, events, components and langs
 await client.start();
 try {
-  const wanted = activityEnabled();
-  console.info(
-    wanted
-      ? "The Activity is on: this bot provides its launch command."
-      : "The Activity is off. Set DISCORD_ACTIVITY_ENABLED=true to turn it on.",
-  );
-  if (wanted) client.commands.entryPoint = new FileActivityEntry();
+  const provided = activityEnabled();
+  if (provided) client.commands.entryPoint = new FileActivityEntry();
   else {
     // Discord refuses a command update that leaves out an Entry Point
     // command the application already has, so that one is kept as it is.
     const existing = entryPointOf(
-      await client.proxy.applications(client.applicationId).commands.get(),
+      await client.proxy.applications(client.applicationId).commands.get()
+        .catch(() => undefined),
     );
     if (existing) {
       client.commands.entryPoint = keepAs(new FileActivityEntry(), existing);
     }
   }
-  const activity = Boolean(client.commands.entryPoint);
-  // The upload cache does not compare the entry point. Each mode keeps its
-  // own cache and drops the other one, so switching modes always uploads.
-  const caches = ["./commands.json", "./commands.activity.json"];
-  await Deno.remove(caches[activity ? 0 : 1]).catch(() => {});
-  await client.uploadCommands({ cachePath: caches[activity ? 1 : 0] });
+  // Every worker answers the commands. One of them is enough to register them.
+  if (client.workerId === 0) {
+    console.info(
+      provided
+        ? "The Activity is on: this bot provides its launch command."
+        : "The Activity is off. Set DISCORD_ACTIVITY_ENABLED=true to turn it on.",
+    );
+    await registerCommands();
+  }
 } catch (error) {
   // The commands Discord already has keep working. A refused update must not
   // take the bot down with it.
-  console.error(
-    "Commands were not updated:",
-    error instanceof Error ? error.message : error,
+  console.error("Commands were not updated:", reasonOf(error));
+}
+
+async function registerCommands() {
+  client.rest.onRatelimit = async (response) => {
+    const line = await heldBack(response);
+    if (line) console.error(line);
+  };
+  const commands = client.proxy.applications(client.applicationId).commands;
+  const wanted = [
+    ...client.commands.values.filter((command) =>
+      !("ignore" in command && command.ignore === IgnoreCommand.Slash) &&
+      !command.guildId?.length
+    ),
+    ...(client.commands.entryPoint ? [client.commands.entryPoint] : []),
+  ].map((command) => command.toJSON() as unknown as CommandBody);
+  // Remembering the last accepted list saves a request on a restart. What
+  // Discord really has is read either way, so it can never hide a missing one.
+  const memory = "./commands.json";
+  await Deno.remove("./commands.activity.json").catch(() => {});
+  const now = await fingerprint(client.applicationId, wanted);
+  const sent = await Deno.readTextFile(memory).then(
+    (text) => JSON.parse(text).sent as string | undefined,
+    () => undefined,
   );
+  // The client waits for Discord without a word. A wait this long gets one.
+  const slow = setTimeout(
+    () =>
+      console.error(
+        "The command update has had no answer from Discord for 3 minutes and is still waiting. A rate limit is the usual cause.",
+      ),
+    180_000,
+  );
+  const report = await syncCommands({
+    list: () => commands.get(),
+    replace: (body) => commands.put({ body: body as never }),
+    create: (body) => commands.post({ body: body as never }),
+    edit: (id, body) => commands(id).patch({ body: body as never }),
+    remove: (id) => commands(id).delete(),
+  }, wanted, { sent, now }, (line) => console.error(line)).finally(() =>
+    clearTimeout(slow)
+  );
+  const failed = Boolean(report.why) || report.accepted < report.total ||
+    report.refused.length > 0;
+  for (const line of describe(report)) {
+    if (failed) console.error(line);
+    else console.info(line);
+  }
+  if (report.way === "all at once") {
+    await Deno.writeTextFile(memory, JSON.stringify({ sent: now })).catch(
+      () => {},
+    );
+  }
 }
 
 Deno.env.set("START_TIME", Date.now().toString());

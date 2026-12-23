@@ -120,6 +120,12 @@ for its source, build instructions and codec licenses before distributing builds
 All commands are registered for server and user installs and work in servers,
 direct messages and group chats.
 
+The bot registers its commands when it starts and logs the result, for example
+`Commands on Discord: all 22 accepted.` followed by the new and removed ones.
+If Discord refuses the list, each command is sent on its own, so one refused
+command cannot hold back the others; the log names it with Discord's reason.
+A rate limit on the update is logged with how long Discord asks to wait.
+
 ### Message and user menus
 
 Right-click or long-press a message or a person, then **Apps**:

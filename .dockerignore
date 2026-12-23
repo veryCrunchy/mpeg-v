@@ -9,3 +9,5 @@
 **/coverage
 apps/web/public/vendor/ffmpeg
 apps/web/public/vendor/pdfjs
+apps/bot/commands.json
+apps/bot/commands.activity.json
