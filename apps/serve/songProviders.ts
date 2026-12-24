@@ -1,4 +1,5 @@
 import { readLimited } from "../web/utils/core/streams.ts";
+import { settingValue } from "../web/utils/core/settingValue.ts";
 import { fileKind } from "../web/utils/core/fileKinds.ts";
 import {
   COVER_BYTES,
@@ -650,7 +651,7 @@ export function providersFromEnv(
 ): SongProviderClient[] {
   const key = env("ACOUSTID_KEY")?.trim() ?? "";
   const userKey = env("ACOUSTID_USER_KEY")?.trim() ?? "";
-  const withShazam = !/^(0|false|off|no)$/i.test(env("SHAZAM")?.trim() ?? "");
+  const withShazam = !/^(0|false|off|no)$/i.test(settingValue(env("SHAZAM")));
   const from = JSON.stringify([key, userKey, withShazam]);
   if (configured.from !== from || !configured.providers) {
     configured.from = from;

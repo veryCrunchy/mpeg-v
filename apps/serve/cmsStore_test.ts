@@ -647,6 +647,8 @@ Deno.test("the store is chosen by SETTINGS_STORE, defaults to the CMS when it is
   assert.deepEqual(config("", true), { kind: "cms", cacheSeconds: 30 });
   assert.equal(config("sqlite", true).kind, "sqlite");
   assert.equal(config(" CMS ", true).kind, "cms");
+  assert.equal(config("cms   # the CMS keeps them", true).kind, "cms");
+  assert.equal(config(undefined, true, "5 # seconds").cacheSeconds, 5);
   assert.equal(config(undefined, true, "5").cacheSeconds, 5);
   assert.equal(config(undefined, true, "0").cacheSeconds, 0);
   assert.throws(

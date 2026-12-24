@@ -1,4 +1,5 @@
 import { CmsAuthorization } from "@mpeg-v/utils";
+import { settingValue } from "../web/utils/core/settingValue.ts";
 import { cachedStore } from "./cachedStore.ts";
 import { CmsSettingsStore } from "./cmsStore.ts";
 import { type SettingsStore, unavailable } from "./settingsStore.ts";
@@ -21,16 +22,19 @@ export function storeConfig(
     cms: Boolean(Deno.env.get("API")?.trim() && CmsAuthorization),
   },
 ): StoreConfig {
-  const choice = env.store?.trim().toLowerCase() ?? "";
+  const choice = settingValue(env.store).toLowerCase();
   if (choice && choice !== "cms" && choice !== "sqlite") {
     throw new Error(
-      `SETTINGS_STORE must be "cms" or "sqlite", not "${env.store!.trim()}".`,
+      `SETTINGS_STORE must be "cms" or "sqlite", not "${
+        settingValue(env.store)
+      }".`,
     );
   }
   if (choice === "cms" && !env.cms) {
     throw new Error("SETTINGS_STORE=cms needs both API and CMS_TOKEN.");
   }
-  const seconds = env.cache?.trim() ? Number(env.cache) : 30;
+  const cache = settingValue(env.cache);
+  const seconds = cache ? Number(cache) : 30;
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > 3600) {
     throw new Error(
       "SETTINGS_CACHE_SECONDS must be a number of seconds from 0 to 3600.",

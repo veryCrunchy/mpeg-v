@@ -1,4 +1,5 @@
 import { validDiscordId } from "../../utils/core/audioVideo";
+import { settingValue } from "../../utils/core/settingValue";
 import {
   cleanName,
   createHub,
@@ -141,7 +142,8 @@ export async function discordProfile(
 }
 
 /** Rooms that need no sign-in, for trying the feature on a test machine. Off unless set. */
-export const openRoomsAllowed = () => process.env.NUXT_TOGETHER_OPEN_ROOMS === "1";
+export const openRoomsAllowed = () =>
+  /^(1|true|on|yes)$/i.test(settingValue(process.env.NUXT_TOGETHER_OPEN_ROOMS));
 
 let hub: Hub | undefined;
 /** The one relay of this server process. */

@@ -18,10 +18,16 @@ import {
   validateMetricOptions,
 } from "../web/utils/core/metrics.ts";
 import { tools as toolbox } from "../web/utils/core/tools.ts";
+import {
+  namesProduction,
+  settingValue,
+} from "../web/utils/core/settingValue.ts";
 
 const previousToken = Deno.env.get("API_TOKEN");
 Deno.env.set("API_TOKEN", "synthetic-settings-token");
-const { handleMetrics, recordJob } = await import("./metrics.ts");
+const { handleMetrics, recordJob, recordingState } = await import(
+  "./metrics.ts"
+);
 const { handlePendingOpen, PendingOpenStore } = await import(
   "./pendingOpen.ts"
 );
@@ -721,4 +727,49 @@ Deno.test("the setup script brings the usage records collection up to date and c
     "conversion_logs.type exists as integer, expected string. It was left as it is.",
   ]);
   assert.equal(writes.length, before);
+});
+
+Deno.test("a note or quotes around a setting do not change what it says", () => {
+  for (
+    const [written, meant] of [
+      ["production", "production"],
+      ["  production  ", "production"],
+      ["production                       # without this no usage is recorded", "production"],
+      ['"production"', "production"],
+      ["'production' # live", "production"],
+      ["cms\t# the CMS", "cms"],
+      ["# nothing chosen", ""],
+      ["", ""],
+      // Only a note that follows a space is cut: this is one word.
+      ["a#b", "a#b"],
+    ] as const
+  ) assert.equal(settingValue(written), meant, written);
+  assert.equal(settingValue(undefined), "");
+
+  for (const live of ["production", "Production", "prod", '"production" # live']) {
+    assert.equal(namesProduction(live), true, live);
+  }
+  for (const other of [undefined, "", "development", "productions", "# production"]) {
+    assert.equal(namesProduction(other), false, String(other));
+  }
+});
+
+Deno.test("the worker says whether it records usage, and why not", () => {
+  assert.deepEqual(
+    recordingState("production   # without this no usage is recorded", true),
+    { on: true, note: "Usage is recorded in the CMS." },
+  );
+  assert.deepEqual(recordingState("development", true), {
+    on: false,
+    note:
+      'Usage is not recorded: ENV is "development". Set ENV=production to record it.',
+  });
+  assert.deepEqual(recordingState(undefined, true), {
+    on: false,
+    note: "Usage is not recorded: ENV is empty. Set ENV=production to record it.",
+  });
+  assert.deepEqual(recordingState("production", false), {
+    on: false,
+    note: "Usage is not recorded: API and CMS_TOKEN are not both set.",
+  });
 });

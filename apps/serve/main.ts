@@ -5,7 +5,7 @@ import { errorResponse } from "./http.ts";
 import { handleFileTools } from "./fileTools.ts";
 import { handlePreferences } from "./preferences.ts";
 import { handleBlocks, handleChannelSettings } from "./channelSettings.ts";
-import { handleMetrics } from "./metrics.ts";
+import { handleMetrics, recordingState } from "./metrics.ts";
 import { handlePendingOpen } from "./pendingOpen.ts";
 import { handleRooms } from "./rooms.ts";
 import { handleRender } from "./render.ts";
@@ -81,6 +81,8 @@ if (import.meta.main) {
     console.error((error as Error).message);
     Deno.exit(1);
   }
+  const usage = recordingState();
+  (usage.on ? console.log : console.warn)(usage.note);
   // Shared files that ran out of time while the worker was down go first.
   await startShares();
   Deno.serve({

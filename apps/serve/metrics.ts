@@ -15,6 +15,7 @@ import {
   validateDeviceRun,
   validateMetricOptions,
 } from "../web/utils/core/metrics.ts";
+import { namesProduction } from "../web/utils/core/settingValue.ts";
 import { withEstimates } from "./estimates.ts";
 import { errorResponse, HttpError, readJson } from "./http.ts";
 import { settingsStore } from "./settings.ts";
@@ -308,10 +309,33 @@ export async function recordJob(
     return false;
   }
 }
-/** Usage is recorded only by a production worker with a CMS configured. */
-export function recording() {
-  return Deno.env.get("ENV") === "production" && Boolean(Deno.env.get("API"));
+/**
+ * Whether this worker records usage, in words for its log: only a production
+ * worker with a CMS does. Recording that is off shows nowhere else, the jobs
+ * just run, so the worker says which it is when it starts.
+ */
+export function recordingState(
+  env = Deno.env.get("ENV"),
+  cms = Boolean(Deno.env.get("API")?.trim() && CmsAuthorization),
+): { on: boolean; note: string } {
+  if (!cms) {
+    return {
+      on: false,
+      note: "Usage is not recorded: API and CMS_TOKEN are not both set.",
+    };
+  }
+  if (!namesProduction(env)) {
+    return {
+      on: false,
+      note: `Usage is not recorded: ENV is ${
+        env?.trim() ? `"${env.trim()}"` : "empty"
+      }. Set ENV=production to record it.`,
+    };
+  }
+  return { on: true, note: "Usage is recorded in the CMS." };
 }
+/** Usage is recorded only by a production worker with a CMS configured. */
+export const recording = () => recordingState().on;
 
 /** What the website's server may report: things only it knows happened. */
 const reported: readonly MetricTool[] = ["send", "together"];

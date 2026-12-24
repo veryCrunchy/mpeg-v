@@ -292,6 +292,12 @@ someone: time, tool, how it was started, input extension, sizes, media length,
 processing time, user ID, server ID and channel ID. File names are no longer
 recorded (older rows still have them).
 
+The worker says which it is when it starts: `Usage is recorded in the CMS.`, or
+`Usage is not recorded:` with the setting that is in the way. Quotes and a
+`# note` after the value are ignored for `ENV`, `ENVIRONMENT`, `SETTINGS_STORE`
+and the on/off settings, since most hosts pass them on as part of the value.
+Put notes on a line of their own for everything else.
+
 | What | `tool` | `type` (how it was started) |
 | --- | --- | --- |
 | Audio to video by the bot | `audio-to-video` | `auto`, `slash`, `menu`, `button` |

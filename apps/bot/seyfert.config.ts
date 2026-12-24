@@ -4,9 +4,8 @@ import {
   messageContentGranted,
   setMessageContent,
 } from "utils/intents.ts";
-const production = ["prod", "production"].includes(
-  Deno.env.get("ENVIRONMENT")!,
-);
+import { namesProduction } from "../web/utils/core/settingValue.ts";
+const production = namesProduction(Deno.env.get("ENVIRONMENT"));
 const token = Deno.env.get("CLIENT_TOKEN") ?? "";
 // Asking for message content without having it is refused by Discord, so
 // only what the application was granted is asked for.

@@ -1,11 +1,13 @@
+import { settingValue } from "../../web/utils/core/settingValue.ts";
+
 /**
  * An on/off setting from the environment. Hosting dashboards and env files do
- * not agree on quotes, capitals or stray spaces, so `"true"`, `True` and `1`
- * all mean on. Anything unreadable leaves the fallback in place.
+ * not agree on quotes, capitals, stray spaces or a `# note` after the value,
+ * so `"true"`, `True` and `1 # on` all mean on. Anything unreadable leaves the
+ * fallback in place.
  */
 export function flagValue(value: string | undefined): boolean | undefined {
-  const plain = value?.trim().replace(/^(["'])(.*)\1$/, "$2").trim()
-    .toLowerCase();
+  const plain = settingValue(value).toLowerCase();
   if (plain === "true" || plain === "1" || plain === "yes" || plain === "on") {
     return true;
   }

@@ -9,6 +9,10 @@ Deno.test("an on/off setting is read whatever quotes, capitals or spaces the hos
   for (const off of ["false", "False", '"false"', "0", "no", "off"]) {
     assert.equal(flagValue(off), false, off);
   }
+  // A note after the value arrives as part of it on most hosts.
+  assert.equal(flagValue("true   # turns the Activity on"), true);
+  assert.equal(flagValue('"false" # off for now'), false);
+  assert.equal(flagValue("# true"), undefined);
   for (const unclear of [undefined, "", "  ", "maybe", '"', "truee"]) {
     assert.equal(flagValue(unclear), undefined, String(unclear));
   }
