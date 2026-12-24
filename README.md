@@ -125,6 +125,10 @@ The bot registers its commands when it starts and logs the result, for example
 If Discord refuses the list, each command is sent on its own, so one refused
 command cannot hold back the others; the log names it with Discord's reason.
 A rate limit on the update is logged with how long Discord asks to wait.
+Discord allows 200 new commands a day for an application. New commands are
+therefore sent one request each, so the ones Discord still takes get through.
+When the limit is used up, the log lists the commands that are not on Discord
+yet and when the next try is, and the bot adds them as Discord lets them in.
 
 ### Message and user menus
 

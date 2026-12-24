@@ -5,7 +5,8 @@ const token = Deno.env.get("API_TOKEN")?.trim();
 export const Authorization = token ? `Bearer ${token}` : "";
 // The CMS has a token of its own. Where CMS_TOKEN is not set, API_TOKEN is
 // shown to the CMS as well, as it was when one secret did both jobs.
-const cmsToken = Deno.env.get("CMS_TOKEN")?.trim() || token;
+const ownCmsToken = Deno.env.get("CMS_TOKEN")?.trim();
+const cmsToken = ownCmsToken || token;
 /** What is shown to the CMS. */
 export const CmsAuthorization = cmsToken ? `Bearer ${cmsToken}` : "";
 
@@ -13,6 +14,24 @@ export function isAuthorized(req: Request): boolean {
   return Boolean(Authorization) &&
     req.headers.get("Authorization") === Authorization;
 }
+
+/** One line for the log when the CMS does not take a record, with what to change. */
+export function cmsRefusal(
+  what: string,
+  status: number,
+  hasOwnToken = Boolean(ownCmsToken),
+): string {
+  const hint = status === 401
+    ? hasOwnToken
+      ? " It does not accept CMS_TOKEN: check that it is the CMS access token."
+      : " CMS_TOKEN is not set here, so API_TOKEN was sent, and the CMS does not know it. Set CMS_TOKEN to the CMS access token."
+    : status === 403
+    ? " The CMS token is not allowed to do this: give its role the permission."
+    : "";
+  return `${what}: the CMS answered ${status}.${hint}`;
+}
+const problem = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 export async function createItem<T extends TableNames>(
   item: T,
@@ -29,11 +48,12 @@ export async function createItem<T extends TableNames>(
       body: JSON.stringify(items),
     });
 
+    await response.body?.cancel();
     if (!response.ok) {
-      throw new Error(`Failed to create ${item}: ${response.statusText}`);
+      console.error(cmsRefusal(`${item} was not recorded`, response.status));
     }
   } catch (e) {
-    console.error(`Create ${item} Error:`, e);
+    console.error(`${item} was not recorded: ${problem(e)}`);
   }
 }
 
@@ -53,11 +73,12 @@ export async function updateItem<T extends TableNames>(
       body: JSON.stringify(fields),
     });
 
+    await response.body?.cancel();
     if (!response.ok) {
-      throw new Error(`Failed to update ${item}/${id}: ${response.statusText}`);
+      console.error(cmsRefusal(`${item} was not updated`, response.status));
     }
   } catch (e) {
-    console.error(`Update ${item} Error:`, e);
+    console.error(`${item} was not updated: ${problem(e)}`);
   }
 }
 

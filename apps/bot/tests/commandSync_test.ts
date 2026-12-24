@@ -2,21 +2,29 @@ import { strict as assert } from "node:assert";
 import {
   type CommandApi,
   type CommandBody,
+  DailyLimit,
   describe,
   fingerprint,
   heldBack,
+  howLong,
+  nextTry,
   type OnDiscord,
   reasonOf,
   syncCommands,
 } from "utils/commandSync.ts";
 
-/** Discord, as far as commands go: it refuses whatever `refuses` says no to. */
+/**
+ * Discord, as far as commands go: it refuses whatever `refuses` says no to.
+ * `allowance` is how many new commands it still takes today; a request that
+ * would go past it is refused whole, as its daily limit does.
+ */
 function discord(
   registered: OnDiscord[],
   refuses: {
     list?: (commands: CommandBody[]) => string | undefined;
     one?: (command: CommandBody) => string | undefined;
   } = {},
+  allowance = Infinity,
 ) {
   const calls: string[] = [];
   let next = 100;
@@ -26,7 +34,16 @@ function discord(
         detail: `${why}\n[400 Bad Request] PUT /applications/1/commands`,
       },
     });
-  const api: CommandApi = {
+  const has = (command: CommandBody) =>
+    registered.some((item) =>
+      (command.type ?? 1) === 4
+        ? item.type === 4
+        : item.type === (command.type ?? 1) && item.name === command.name
+    );
+  const api: CommandApi & { allow(more: number): void } = {
+    allow(more) {
+      allowance += more;
+    },
     list() {
       calls.push("list");
       return Promise.resolve(registered.map((command) => ({ ...command })));
@@ -35,6 +52,9 @@ function discord(
       calls.push("replace");
       const why = refuses.list?.(commands);
       if (why) return Promise.reject(refusal(why));
+      const fresh = commands.filter((command) => !has(command)).length;
+      if (fresh > allowance) return Promise.reject(new DailyLimit(432));
+      allowance -= fresh;
       registered.splice(
         0,
         registered.length,
@@ -50,6 +70,8 @@ function discord(
       calls.push(`create ${command.name}`);
       const why = refuses.one?.(command);
       if (why) return Promise.reject(refusal(why));
+      if (allowance < 1) return Promise.reject(new DailyLimit(432));
+      allowance--;
       registered.push({
         id: String(next++),
         type: command.type ?? 1,
@@ -98,14 +120,19 @@ const wanted: CommandBody[] = [
 const names = (commands: OnDiscord[]) =>
   commands.map((command) => `${command.type}:${command.name}`).sort();
 
-Deno.test("the whole list goes up at once, and says which Entry Point command is meant", async () => {
+Deno.test("new commands go up first, then the whole list, which says which Entry Point command is meant", async () => {
   let sent: CommandBody[] = [];
   const { api, calls, registered } = discord(older(), {
     list: (commands) => (sent = commands, undefined),
   });
   const report = await syncCommands(api, wanted);
 
-  assert.deepEqual(calls, ["list", "replace"]);
+  assert.deepEqual(calls, [
+    "list",
+    "create share",
+    "create Open in MPEG-V",
+    "replace",
+  ]);
   assert.equal(report.way, "all at once");
   assert.deepEqual(report.added, ["/share", "Open in MPEG-V"]);
   assert.deepEqual(report.removed, ["/ping"]);
@@ -163,12 +190,12 @@ Deno.test("a refused list does not hold back the commands Discord would take", a
   ]);
   assert.deepEqual(calls, [
     "list",
+    "create share",
+    "create Open in MPEG-V",
     "replace",
     "edit 1 activity",
     "edit 2 generate",
-    "create share",
     "edit 3 Generate Video",
-    "create Open in MPEG-V",
     "edit 9 launch",
     "remove 4",
   ]);
@@ -282,36 +309,40 @@ Deno.test("a command update Discord holds back says so, with how long and why", 
       headers: new Headers(headers),
       text: () => Promise.resolve(body),
     });
-  assert.equal(
-    await held(
-      "https://discord.com/api/v10/applications/1078035315568164874/commands",
-      JSON.stringify({
-        message:
-          "Max number of daily application command creates has been reached (200)",
-        code: 30034,
-        retry_after: 41234.5,
-      }),
-    ),
-    "Discord is holding back the command update for 11.5 h. It is sent again by itself after that. Discord's reason: Max number of daily application command creates has been reached (200) 30034",
+  const daily = await held(
+    "https://discord.com/api/v10/applications/1078035315568164874/commands",
+    JSON.stringify({
+      message:
+        "Max number of daily application command creates has been reached (200)",
+      code: 30034,
+      retry_after: 432,
+    }),
+  );
+  // The one limit that waiting the named time and asking again does not pass.
+  assert.equal(daily?.daily, true);
+  assert.equal(daily?.seconds, 432);
+  assert.match(
+    daily?.line ?? "",
+    /for 7 min\. .*daily application command creates has been reached \(200\) 30034$/,
   );
   assert.match(
-    await held(
+    (await held(
       "https://discord.com/api/v10/applications/1/commands/22",
       JSON.stringify({
         message: "You are being rate limited.",
         retry_after: 4.2,
       }),
-    ) ?? "",
+    ))?.line ?? "",
     /for 5 s\. .*You are being rate limited\.$/,
   );
   assert.match(
-    await held(
+    (await held(
       "https://discord.com/api/v10/applications/1/commands",
       "slow down",
       {
         "retry-after": "600",
       },
-    ) ?? "",
+    ))?.line ?? "",
     /for 10 min\. .*Discord's reason: slow down$/,
   );
   // Other requests are none of its business, and their addresses stay out of the log.
@@ -326,4 +357,89 @@ Deno.test("a command update Discord holds back says so, with how long and why", 
     ),
     undefined,
   );
+});
+
+Deno.test("the daily limit on new commands keeps what it can and never sends the list with a new command in it", async () => {
+  // Discord takes one more new command today, then no more.
+  const { api, calls, registered } = discord(older(), {}, 1);
+  const report = await syncCommands(api, wanted);
+
+  // One request for each new command, stopped at the first one refused. The
+  // list that follows holds only commands Discord has, so it goes through.
+  assert.deepEqual(calls, [
+    "list",
+    "create share",
+    "create Open in MPEG-V",
+    "replace",
+  ]);
+  assert.equal(report.way, "all at once");
+  assert.equal(report.why, undefined);
+  assert.deepEqual(report.added, ["/share"]);
+  assert.deepEqual(report.waiting, ["Open in MPEG-V"]);
+  assert.equal(report.limitSeconds, 432);
+  assert.equal(report.accepted, 5);
+  assert.deepEqual(report.removed, ["/ping"]);
+  assert.deepEqual(names(registered), [
+    "1:activity",
+    "1:generate",
+    "1:share",
+    "3:Generate Video",
+    "4:launch",
+  ]);
+  assert.deepEqual(describe(report), [
+    "Commands on Discord: 5 of 6 accepted.",
+    "New: /share",
+    "Removed: /ping",
+    "Not on Discord yet: Open in MPEG-V. Discord's limit of 200 new commands a day is used up.",
+  ]);
+
+  // A later try sends only what is missing, and leaves the rest alone.
+  calls.length = 0;
+  const none = await syncCommands(api, wanted, undefined, undefined, true);
+  assert.deepEqual(calls, ["list", "create Open in MPEG-V"]);
+  assert.deepEqual(none.added, []);
+  assert.deepEqual(none.waiting, ["Open in MPEG-V"]);
+
+  calls.length = 0;
+  api.allow(1);
+  const later = await syncCommands(api, wanted, undefined, undefined, true);
+  assert.deepEqual(calls, ["list", "create Open in MPEG-V"]);
+  assert.deepEqual(later.added, ["Open in MPEG-V"]);
+  assert.deepEqual(later.waiting, []);
+  assert.equal(later.accepted, 6);
+  assert.equal(registered.length, 6);
+});
+
+Deno.test("with the daily limit used up, one request is enough to find out", async () => {
+  const { api, calls, registered } = discord(
+    older().filter((command) => command.name !== "ping"),
+    {},
+    0,
+  );
+  const report = await syncCommands(api, wanted);
+  assert.deepEqual(calls, ["list", "create share", "replace"]);
+  assert.deepEqual(report.waiting, ["/share", "Open in MPEG-V"]);
+  assert.deepEqual(report.added, []);
+  assert.equal(report.accepted, 4);
+  assert.equal(registered.length, 4);
+});
+
+Deno.test("after the daily limit the next try waits what Discord names, and longer when that stops helping", () => {
+  // A first refusal, or a try that added a command: the wait Discord names.
+  assert.equal(nextTry(0, 432), 462);
+  assert.equal(nextTry(1, 432), 462);
+  assert.equal(nextTry(1), 480);
+  assert.equal(nextTry(1, 3), 90);
+  assert.equal(nextTry(1, 86_400), 1830);
+  // Tries that add nothing: an hour, four hours, then a little over a day.
+  assert.equal(nextTry(2, 432), 3600);
+  assert.equal(nextTry(3, 432), 14_400);
+  assert.equal(nextTry(4, 432), 90_000);
+  assert.equal(nextTry(9, 432), 90_000);
+
+  assert.equal(howLong(462), "8 min");
+  assert.equal(howLong(3600), "60 min");
+  assert.equal(howLong(14_400), "4 h");
+  assert.equal(howLong(90_000), "25 h");
+  assert.equal(howLong(undefined), "a moment");
 });

@@ -11,9 +11,12 @@ import { entryPointOf, keepAs } from "utils/entryPoint.ts";
 import { activityEnabled } from "utils/activity.ts";
 import {
   type CommandBody,
+  DailyLimit,
   describe,
   fingerprint,
   heldBack,
+  howLong,
+  nextTry,
   reasonOf,
   syncCommands,
 } from "utils/commandSync.ts";
@@ -87,10 +90,22 @@ try {
   console.error("Commands were not updated:", reasonOf(error));
 }
 
-async function registerCommands() {
+// Tries in a row that put no new command on Discord, while its daily limit holds.
+let stalled = 0;
+async function registerCommands(missingOnly = false) {
+  // One request at a time is under way here, and this is how it is given up.
+  let request: AbortController | undefined;
   client.rest.onRatelimit = async (response) => {
-    const line = await heldBack(response);
-    if (line) console.error(line);
+    const held = await heldBack(response);
+    if (!held) return;
+    // The client would wait the few minutes Discord names and ask again, for
+    // good: asking is what keeps this limit in place. The request ends here.
+    if (held.daily) request?.abort(new DailyLimit(held.seconds));
+    else console.error(held.line);
+  };
+  const send = <T>(call: (signal: AbortSignal) => Promise<T>) => {
+    request = new AbortController();
+    return call(request.signal);
   };
   const commands = client.proxy.applications(client.applicationId).commands;
   const wanted = [
@@ -117,26 +132,43 @@ async function registerCommands() {
       ),
     180_000,
   );
-  const report = await syncCommands({
-    list: () => commands.get(),
-    replace: (body) => commands.put({ body: body as never }),
-    create: (body) => commands.post({ body: body as never }),
-    edit: (id, body) => commands(id).patch({ body: body as never }),
-    remove: (id) => commands(id).delete(),
-  }, wanted, { sent, now }, (line) => console.error(line)).finally(() =>
-    clearTimeout(slow)
-  );
+  const report = await syncCommands(
+    {
+      list: () => commands.get(),
+      replace: (body) =>
+        send((signal) => commands.put({ body: body as never, signal })),
+      create: (body) =>
+        send((signal) => commands.post({ body: body as never, signal })),
+      edit: (id, body) => commands(id).patch({ body: body as never }),
+      remove: (id) => commands(id).delete(),
+    },
+    wanted,
+    { sent, now },
+    (line) => console.error(line),
+    missingOnly,
+  ).finally(() => clearTimeout(slow));
   const failed = Boolean(report.why) || report.accepted < report.total ||
     report.refused.length > 0;
   for (const line of describe(report)) {
     if (failed) console.error(line);
     else console.info(line);
   }
-  if (report.way === "all at once") {
+  if (report.way === "all at once" && !failed && !missingOnly) {
     await Deno.writeTextFile(memory, JSON.stringify({ sent: now })).catch(
       () => {},
     );
   }
+  if (!report.waiting.length) return;
+  stalled = report.added.length ? 0 : stalled + 1;
+  const wait = nextTry(stalled, report.limitSeconds);
+  console.error(`The next try is in ${howLong(wait)}.`);
+  setTimeout(
+    () =>
+      registerCommands(true).catch((error) =>
+        console.error("Commands were not updated:", reasonOf(error))
+      ),
+    wait * 1000,
+  );
 }
 
 Deno.env.set("START_TIME", Date.now().toString());
