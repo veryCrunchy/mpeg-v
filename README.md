@@ -301,6 +301,7 @@ The worker says which it is when it starts: `Usage is recorded in the CMS.`, or
 `# note` after the value are ignored for `ENV`, `ENVIRONMENT`, `SETTINGS_STORE`
 and the on/off settings, since most hosts pass them on as part of the value.
 Put notes on a line of their own for everything else.
+The same sentence is in the answer of `GET /health`, as `usage`.
 
 | What | `tool` | `type` (how it was started) |
 | --- | --- | --- |
@@ -580,6 +581,12 @@ repository, or an ignored `.data/` directory for local development. Without it,
 session tracking remains in memory and does not survive worker restarts.
 Use **one worker process per session file**. Multiple replicas need transactional
 shared storage, not separate in-memory caches writing the same JSON file.
+
+A worker that restarted without that file no longer knows the sessions still
+running on the bot. The bot notices on its next report, registers the session
+again with its original start time, and carries on, so the session is still
+counted when it ends. What is lost in that case is only the pick-up after the
+bot itself restarts, which reads the list from the worker.
 
 The worker serializes initial loading, reads and updates. Each save writes a
 complete temporary snapshot beside the destination, flushes it, then replaces

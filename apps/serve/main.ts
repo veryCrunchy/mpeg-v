@@ -80,7 +80,8 @@ async function route(req: Request): Promise<Response> {
   }
 
   if (url.pathname === "/health" && req.method === "GET") {
-    return Response.json({ status: "ok" });
+    // Says whether usage is recorded, so that it can be checked without the log.
+    return Response.json({ status: "ok", usage: recordingState().note });
   }
 
   return new Response("I'm a teapot", { status: 418 });

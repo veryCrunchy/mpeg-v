@@ -13,6 +13,7 @@ import { reportError } from "utils/errors.ts";
 import prism from "prism-media";
 import {
   listTranslationSessions,
+  rememberTranslationSession,
   updateTranslationSession,
 } from "utils/translationSessions.ts";
 import {
@@ -108,6 +109,7 @@ type Session = {
   sourceLanguage: string;
   targetLanguages: string[];
   roomId: string;
+  sessionId: string;
   publishToDiscord: boolean;
   heartbeatTimer?: number;
   disconnectRecoveryActive?: boolean;
@@ -232,6 +234,7 @@ export async function startVoiceTranslation(options: {
     sourceLanguage: normalizeLanguage(options.sourceLanguage ?? "auto"),
     targetLanguages: options.targetLanguages.map(normalizeLanguage).filter(Boolean),
     roomId: options.roomId,
+    sessionId: options.sessionId,
     publishToDiscord: options.publishToDiscord ?? false,
     speakerProfiles: new Map(),
   };
@@ -322,7 +325,7 @@ export async function stopVoiceTranslation(
   console.log(`[voice-translate] stopping guild=${guildId}`);
   if (session.heartbeatTimer) clearInterval(session.heartbeatTimer);
   if (options.markStopped ?? true) {
-    void updateTranslationSession(session.roomId, {
+    void updateTranslationSession(session.sessionId, {
       status: "stopped",
       status_message: "Voice translation stopped.",
     });
@@ -400,6 +403,7 @@ export async function resumeVoiceTranslationSessions(client: UsingClient) {
       client.logger.info(
         `[voice-translate] resuming persisted session guild=${session.guild_id} voice=${session.voice_channel_id} room=${session.room_id}`,
       );
+      rememberTranslationSession(session);
       await updateTranslationSession(session.id, {
         status: "starting",
         status_message: "Bot restarted; resuming the Discord voice translation session.",
