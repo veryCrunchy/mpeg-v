@@ -8,7 +8,7 @@ const props = defineProps<{ scope: "user" | "guild"; id: string }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
 const admin = useAdminWorkspace();
 const subject = shallowRef<Subject>(), loading = ref(false), problem = ref(""), note = ref("");
-const reason = ref(""), busy = ref(false);
+const reason = ref(""), tell = ref(true), words = ref(""), busy = ref(false);
 const number = (value: number) => value.toLocaleString("en-US");
 const kind = computed(() => (props.scope === "user" ? "account" : "server"));
 let version = 0;
@@ -27,17 +27,17 @@ async function load() {
   finally { if (current === version) loading.value = false; }
 }
 watch(() => [props.scope, props.id], load, { immediate: true });
-async function act(work: () => Promise<unknown>, done: string) {
+async function act(work: () => Promise<{ notice?: string } | undefined>, done: string) {
   busy.value = true; problem.value = ""; note.value = "";
   try {
-    await work();
+    const answer = await work();
     await load();
-    note.value = done;
+    note.value = [done, answer?.notice].filter(Boolean).join(" ");
     emit("changed");
   } catch (cause) { problem.value = (cause as Error).message; }
   finally { busy.value = false; }
 }
-const block = () => act(() => admin.api(`/api/admin/blocks/${props.scope}/${props.id}`, "PUT", { reason: reason.value.trim() }), `This ${kind.value} is blocked.`);
+const block = () => act(() => admin.api(`/api/admin/blocks/${props.scope}/${props.id}`, "PUT", { reason: reason.value.trim(), notify: tell.value, note: words.value.trim() }), `This ${kind.value} is blocked.`);
 const unblock = () => act(() => admin.api(`/api/admin/blocks/${props.scope}/${props.id}`, "DELETE"), `This ${kind.value} is no longer blocked.`);
 const leave = () => act(() => admin.api(`/api/admin/leave/${props.id}`, "POST"), "The bot left this server.");
 const tiles = computed(() => {
@@ -76,8 +76,11 @@ const what = (event: AdminSubject["installs"][number]) =>
           <p>Blocked {{ ago(subject.block.createdAt) }}<template v-if="subject.block.reason">: {{ subject.block.reason }}</template></p>
           <AdminConfirm label="Unblock" :question="`Let this ${kind} use MPEG-V again?`" yes="Unblock" :busy="busy" @confirm="unblock" />
         </template>
-        <form v-else @submit.prevent="block">
+        <form v-else class="block-form" @submit.prevent="block">
           <input v-model="reason" class="text-input" type="text" maxlength="300" aria-label="Reason for the block" placeholder="Reason, for your own notes" autocomplete="off" />
+          <UiSwitch v-model="tell">{{ scope === "user" ? "Tell the account by direct message" : "Tell the server's owner by direct message" }}</UiSwitch>
+          <input v-if="tell" v-model="words" class="text-input" type="text" maxlength="300" aria-label="Reason to give them" placeholder="Reason to give them, if any" autocomplete="off" />
+          <p v-if="tell" class="message">The message says what was blocked, what stops working and how to ask for a review in the support server.</p>
           <button class="button button-danger" :disabled="busy">Block this {{ kind }}</button>
         </form>
         <AdminConfirm v-if="scope === 'guild' && subject.profile" label="Make the bot leave" question="Take the bot out of this server?" yes="Leave" :busy="busy" @confirm="leave" />

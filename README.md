@@ -449,6 +449,21 @@ deno task admin blocks
 The worker also exposes `GET /blocks`, `PUT /blocks/{user|guild}/{id}` with an
 optional `{"reason"}` and `DELETE` on the same path, all behind the API token.
 
+A block made in the admin workspace is followed by a notice from the bot,
+unless the admin switches that off: a direct message to the blocked account, or
+to the owner of the blocked server. It says what was blocked, what no longer
+works and how to ask for a review in the support server, with the account or
+server ID to quote and, if the admin wrote one, a reason for them. The reason
+kept with the block is the admin's own note and is never sent. Where a
+server's owner takes no direct messages, the notice goes to the server's
+community updates channel if it has one the bot can write in; Discord gives
+the bot no list of a server's other administrators without the server members
+intent. The admin is told what became of the notice, and a notice that cannot
+be delivered does not undo the block. It is sent with `NUXT_DISCORD_BOT_TOKEN`.
+Blocks made with `deno task admin` or the worker route send nothing. The card
+a blocked account or server gets when it uses a command carries the same way
+to ask for a review.
+
 ## Admin workspace
 
 `/admin` on the website is where the operator watches and runs the service. It
@@ -462,7 +477,7 @@ not linked anywhere and asks search engines not to list it.
 | Overview | Servers and account installs as Discord counts them, today's jobs, errors, whether usage is being recorded, the CMS, file storage, running voice translation sessions, and what needs a look | |
 | Usage | Recorded jobs per day for 7, 30 or 90 days, with tools, sources and formats. Only real records, never the modelled months | |
 | Growth | Servers added and removed and accounts that installed the app or withdrew its access, per day, week or month back to the first record, with the latest events | |
-| Misuse | The busiest accounts and servers of the last 24 hours and 7 days, marked when they stand out, the block list, and everything known about one account or server by its ID: totals, latest jobs, installs and errors | Block and unblock, make the bot leave a server |
+| Misuse | The busiest accounts and servers of the last 24 hours and 7 days, marked when they stand out, the block list, and everything known about one account or server by its ID: totals, latest jobs, installs and errors | Block, with a notice to the account or the server's owner, unblock, make the bot leave a server |
 | Files | What file sharing stores, open requests and reports | Remove a file or a request |
 | Errors | The error log grouped by kind, the latest rows and the detail of one | |
 

@@ -10,6 +10,7 @@ import {
   notFound,
   workerCall,
 } from "../../utils/admin";
+import { noticeNote, noticeOutcome, sendBlockNotice } from "../../utils/blockNotice";
 import { discordIdentity } from "../../utils/discord";
 import { rateLimit, readBoundedBody } from "../../utils/files";
 import { serviceJson } from "../../utils/service";
@@ -25,6 +26,9 @@ import { serviceJson } from "../../utils/service";
  *   GET    subject/{user|guild}/{id}       one account or server
  *   GET    names?users=&guilds=            names for a page of IDs
  *   GET    blocks                          PUT | DELETE blocks/{user|guild}/{id}
+ *          PUT takes { reason, notify?, note? }: the reason stays with the block,
+ *          and unless notify is false the bot tells the account, or the server's
+ *          owner, with the note if there is one. The answer says what became of it.
  *   GET    shares                          DELETE shares/{id}
  *   POST   leave/{guildId}                 take the bot out of a server
  */
@@ -88,17 +92,32 @@ export default defineEventHandler(async (event) => {
 
   const call = workerCall(method, path, getQuery(event).days);
   if (!call) throw notFound();
-  let body: unknown;
+  let body: unknown, notify = false, note = "";
   if (call.body) {
-    const bytes = await readBoundedBody(event, 2048);
+    const bytes = await readBoundedBody(event, 4096);
     try {
-      const reason = JSON.parse(new TextDecoder().decode(bytes))?.reason;
-      body = { reason: typeof reason === "string" ? reason.slice(0, 300) : "" };
+      const sent = JSON.parse(new TextDecoder().decode(bytes));
+      body = { reason: typeof sent?.reason === "string" ? sent.reason.slice(0, 300) : "" };
+      notify = sent?.notify !== false;
+      note = noticeNote(sent?.note);
     } catch {
       throw createError({ statusCode: 400, statusMessage: "That could not be read." });
     }
   }
-  const answer = await worker<unknown>(call.path, call.method, body);
+  const answer = await worker<Record<string, unknown>>(call.path, call.method, body);
   if (call.action) did(call.action);
-  return answer;
+  const blocked = method === "PUT" ? path.match(/^blocks\/(user|guild)\/(\d+)$/) : null;
+  if (!blocked) return answer;
+  // The block stands whatever becomes of the notice.
+  const scope = blocked[1] as "user" | "guild";
+  const notice = notify
+    ? await sendBlockNotice(config.discordBotToken, {
+      scope,
+      id: blocked[2]!,
+      note,
+      site: config.public.siteUrl,
+    })
+    : undefined;
+  if (notice) did(`sent the block notice for ${blocked[2]}: ${notice.sent}`);
+  return { ...answer, notice: noticeOutcome(scope, notice) };
 });

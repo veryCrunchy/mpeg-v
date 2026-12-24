@@ -284,6 +284,15 @@
 .subject-actions .text-input {
   width: 260px;
 }
+.subject-actions .block-form {
+  flex-basis: 100%;
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.subject-actions .block-form .text-input {
+  width: min(100%, 420px);
+}
 .plain-list li {
   display: flex;
   gap: 14px;

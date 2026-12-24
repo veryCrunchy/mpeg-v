@@ -6,7 +6,7 @@ import { reportInteractionError } from "utils/errors.ts";
 
 const SUPPORT = "https://discord.gg/UeZ3KEbUUm";
 
-/** The card shown when a command fails. Blocked accounts get the terms instead of support. */
+/** The card shown when a command fails. A blocked account or server is told how to ask for a review. */
 export function errorReply(error: unknown, removedAt?: number): Reply {
   const err = error instanceof Error
     ? error
@@ -16,11 +16,17 @@ export function errorReply(error: unknown, removedAt?: number): Reply {
   return notice(typeof err.cause === "string" ? err.cause : "", {
     title: err.message.slice(0, 200),
     tone: "error",
-    hint: removedAt
-      ? `This message is removed <t:${removedAt}:R>.`
-      : undefined,
+    hint: [
+      blocked
+        ? "If you think this is a mistake, ask for a review in the support server."
+        : "",
+      removedAt ? `This message is removed <t:${removedAt}:R>.` : "",
+    ].filter(Boolean).join(" ") || undefined,
     buttons: blocked
-      ? terms ? [link("Terms of service", terms)] : []
+      ? [
+        link("Ask for a review", SUPPORT),
+        ...(terms ? [link("Terms of service", terms)] : []),
+      ]
       : [link("Get help", SUPPORT)],
   });
 }

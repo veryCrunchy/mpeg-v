@@ -351,7 +351,11 @@ Deno.test("refusals are said privately, in the worker's own words", async () => 
     const blocked = command({ userId: "777" });
     await new Share().run(blocked.ctx as never);
     assert.match(plainText(blocked.log.last), /not available to this account or server/);
-    assert.deepEqual(urls(blocked.log.last), [`${SITE}/terms`]);
+    // Where to ask for a review, then the terms.
+    assert.deepEqual(urls(blocked.log.last), [
+      "https://discord.gg/UeZ3KEbUUm",
+      `${SITE}/terms`,
+    ]);
     await shares.block("guild", "888");
     const server = command({ userId: "778", guildId: "888" });
     await new RequestFile().run(server.ctx as never);

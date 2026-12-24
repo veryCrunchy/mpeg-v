@@ -316,7 +316,7 @@ Deno.test("message menu replies list each file and nothing they were not given",
   assert.match(text, /Length {3}2\.3 s\nSHA-256 {2}b{64}/);
 });
 
-Deno.test("error cards point to help, or to the terms for blocked accounts", async () => {
+Deno.test("error cards point to help, or to a review and the terms for blocked accounts", async () => {
   await withEnv({ WEB_PUBLIC_URL: "https://example.com" }, () => {
     const failed = errorReply(new Error("Failed to generate video", { cause: "Bad Gateway" }));
     assertSendable(failed);
@@ -325,6 +325,10 @@ Deno.test("error cards point to help, or to the terms for blocked accounts", asy
     const blocked = errorReply(new BlockedError());
     assert.match(JSON.stringify(blocked.components), /https:\/\/example\.com\/terms/);
     assert.doesNotMatch(plainText(blocked), /Get help/);
+    // A blocked account or server is told where to ask for a review.
+    assert.match(plainText(blocked), /ask for a review in the support server/);
+    assert.match(plainText(blocked), /Ask for a review\nTerms of service$/);
+    assertSendable(blocked);
     assert.match(plainText(errorReply("boom", 1700000000)), /removed <t:1700000000:R>/);
   });
 });
