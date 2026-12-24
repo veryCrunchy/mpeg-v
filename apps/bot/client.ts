@@ -60,6 +60,10 @@ client.setServices({
     adapter: new WorkerAdapter(client.workerData),
   },
 });
+// Tries in a row that put no new command on Discord, while its daily limit
+// holds. Declared before the first registration below, which runs while this
+// file is still loading and would not find it further down.
+let stalled = 0;
 // This will start the connection with the gateway and load commands, events, components and langs
 await client.start();
 try {
@@ -100,8 +104,6 @@ globalThis.addEventListener("error", (event) => {
   reportError("uncaught error", event.error ?? event.message);
 });
 
-// Tries in a row that put no new command on Discord, while its daily limit holds.
-let stalled = 0;
 async function registerCommands(missingOnly = false) {
   // One request at a time is under way here, and this is how it is given up.
   let request: AbortController | undefined;
