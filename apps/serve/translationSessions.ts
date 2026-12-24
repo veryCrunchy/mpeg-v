@@ -1,13 +1,42 @@
 import type { TranslationSession } from "@mpeg-v/types";
 import { isAuthorized } from "@mpeg-v/utils";
 import { errorResponse, HttpError, readJson } from "./http.ts";
+import { type JobRecord, recording, recordJob } from "./metrics.ts";
 import {
   sessionFile,
   TranslationSessionStore,
 } from "./translationSessionStore.ts";
 
+const over = (status: string | undefined) =>
+  status === "stopped" || status === "failed";
+/**
+ * The usage record of a session that has just ended: who started it, where,
+ * and how long it ran. Nothing that was said. Undefined when the starter is
+ * not known, as for sessions from before that was kept.
+ */
+export function sessionRecord(
+  session: TranslationSession,
+  now = Date.now(),
+): JobRecord | undefined {
+  const began = new Date(session.date_created ?? NaN).getTime();
+  if (!session.started_by || !Number.isFinite(began)) return undefined;
+  return {
+    tool: "translate",
+    type: "slash",
+    format: "none",
+    userId: session.started_by,
+    guildId: session.guild_id,
+    channelId: session.voice_channel_id,
+    milliseconds: Math.max(0, now - began),
+    inputSize: 0,
+    outputSize: 0,
+  };
+}
+
 export function createTranslationSessionsHandler(
   store: TranslationSessionStore,
+  record: (job: JobRecord) => unknown = (job) =>
+    recording() && void recordJob(job),
 ) {
   return async (req: Request, url: URL): Promise<Response> => {
     // Metadata and live caption URLs are private service data, including reads.
@@ -23,7 +52,14 @@ export function createTranslationSessionsHandler(
         return json(await store.create(await readJson(req)), 201);
       }
       if (id && req.method === "PATCH") {
-        return json(await store.update(id, await readJson(req)));
+        const before = await store.get(id);
+        const session = await store.update(id, await readJson(req));
+        // Counted once, when it ends, so that its length is known.
+        if (before && !over(before.status) && over(session.status)) {
+          const job = sessionRecord(session);
+          if (job) record(job);
+        }
+        return json(session);
       }
       if (id && req.method === "GET") {
         const session = await store.get(id);

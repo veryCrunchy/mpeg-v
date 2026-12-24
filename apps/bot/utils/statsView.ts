@@ -77,6 +77,8 @@ export function keyNumbers(summary: MetricSummary): string {
       `${formatBytes(summary.inputBytes)} in`,
       summary.roomMs > 0 &&
       `${formatDuration(summary.roomMs)} in shared rooms`,
+      summary.translateMs > 0 &&
+      `${formatDuration(summary.translateMs)} of voice translation`,
     ].filter(Boolean).join(" · "),
     first && last ? `-# First job ${first} · latest ${last}` : "",
   ].filter(Boolean).join("\n");

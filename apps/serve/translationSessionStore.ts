@@ -180,6 +180,7 @@ const requiredStrings = [
 const optionalFields = [
   "post_to_discord",
   "status_message",
+  "started_by",
   "date_created",
   "date_updated",
 ];
@@ -240,6 +241,11 @@ function parseFields(
     "status_message" in fields &&
     (typeof fields.status_message !== "string" ||
       fields.status_message.length > 4096)
+  ) throw invalid();
+  if (
+    "started_by" in fields &&
+    (typeof fields.started_by !== "string" ||
+      !/^[1-9]\d{0,19}$/.test(fields.started_by))
   ) throw invalid();
   for (const key of ["date_created", "date_updated"]) {
     if (

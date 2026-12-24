@@ -531,6 +531,7 @@ Deno.test("stats are shown as a picture with the key numbers in words, and redra
       mediaMs: 90_000,
       processingMs: 0,
       roomMs: 0,
+      translateMs: 0,
       first: null,
       last: null,
       tools: [],

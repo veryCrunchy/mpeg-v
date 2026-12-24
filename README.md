@@ -312,11 +312,15 @@ Put notes on a line of their own for everything else.
 | A visit to a shared room, when the person leaves | `together` | `activity` |
 | A file uploaded with `/share` or to a request | `share` | `slash`, `web` |
 | A file asked for with `/request` | `request` | `slash` |
+| A voice translation session, when it ends | `translate` | `slash` |
 | Audio uploaded to `/api/convert/audio` | `audio-to-video` | `web`, `activity` |
 | A tool run on the person's own device | the matching tool above | `web`, `activity` |
 
 A room visit keeps its length in `conversion_time` and the format `none`; the
-statistics show it as "Time in shared rooms", apart from processing time.
+statistics show it as "Time in shared rooms", apart from processing time. A
+voice translation session is kept the same way and shown as "Voice
+translation": who started it, the server, the voice channel and how long it
+ran. Nothing that was said is recorded.
 
 Tools that run on a person's own device (the website toolbox and the Activity)
 are recorded for signed-in accounts unless they switch it off; nobody who is not
@@ -533,6 +537,9 @@ New caption links use full random UUIDs rather than embedded Discord server and
 channel IDs. Existing session IDs remain readable by the authenticated bot so
 restart recovery still works. The separate caption service controls access to
 captions themselves; this repository does not revoke already-shared caption links.
+
+A session keeps the Discord ID of whoever started it (`started_by`), so that
+its usage record can be written when it ends.
 
 Set `TRANSLATION_SESSIONS_FILE` to a file on a persistent volume outside the
 repository, or an ignored `.data/` directory for local development. Without it,

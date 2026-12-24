@@ -30,7 +30,11 @@ export const metricTools = [
   "request",
   /** A board or document started in chat with /board or /document. */
   "room",
+  /** One session of live voice translation. Its length is kept as the processing time. */
+  "translate",
 ] as const;
+/** Tools whose time is how long people used them, not work done on a file. */
+export const sessionTools = ["together", "translate"] as const;
 export type MetricTool = typeof metricTools[number];
 export const metricSources = [
   "auto",
@@ -63,6 +67,7 @@ export const toolLabels: Readonly<Record<MetricTool, string>> = {
   share: "File share",
   request: "File request",
   room: "Board or document",
+  translate: "Voice translation",
 };
 export const sourceLabels: Readonly<Record<MetricSource, string>> = {
   auto: "Automatic",
@@ -190,10 +195,12 @@ export interface MetricSummary {
   outputBytes: number;
   /** Combined length of the converted audio. */
   mediaMs: number;
-  /** Time spent working on jobs. Time in shared rooms is not part of it. */
+  /** Time spent working on jobs. Time in rooms and voice translation is not part of it. */
   processingMs: number;
   /** Time spent in shared rooms, all visits together. */
   roomMs: number;
+  /** How long live voice translation ran, all sessions together. */
+  translateMs: number;
   first: string | null;
   last: string | null;
   tools: MetricCount[];

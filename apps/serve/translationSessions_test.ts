@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { join } from "node:path";
 import type { TranslationSession } from "@mpeg-v/types";
+import type { JobRecord } from "./metrics.ts";
 import {
   sessionFile,
   TranslationSessionStore,
@@ -55,8 +56,11 @@ function request(
   });
 }
 
-function handler(store: TranslationSessionStore) {
-  const handle = createTranslationSessionsHandler(store);
+function handler(
+  store: TranslationSessionStore,
+  record?: (job: JobRecord) => unknown,
+) {
+  const handle = createTranslationSessionsHandler(store, record);
   return (req: Request) => handle(req, new URL(req.url));
 }
 
@@ -417,4 +421,56 @@ Deno.test("stale status is computed for reads without changing persisted resume 
   assert.equal((await response.json()).status, "stale");
   assert.equal((await store.get("synthetic-session"))?.status, "ready");
   assert.equal(writes, 0);
+});
+
+Deno.test("a session is counted once, when it ends, with who started it and how long it ran", async () => {
+  const jobs: JobRecord[] = [];
+  const handle = handler(
+    new TranslationSessionStore(),
+    (job) => jobs.push(job),
+  );
+  const began = new Date(Date.now() - 90_000).toISOString();
+  const created = await handle(request("", "POST", {
+    ...fixture("counted"),
+    guild_id: "111111111111111111",
+    voice_channel_id: "222222222222222222",
+    started_by: "333333333333333333",
+    date_created: began,
+  }));
+  assert.equal(created.status, 201);
+  // Running, and still nothing to count.
+  await handle(request("/counted", "PATCH", { status: "ready" }));
+  assert.equal(jobs.length, 0);
+
+  await handle(request("/counted", "PATCH", { status: "stopped" }));
+  assert.equal(jobs.length, 1);
+  const { milliseconds, ...rest } = jobs[0];
+  assert.deepEqual(rest, {
+    tool: "translate",
+    type: "slash",
+    format: "none",
+    userId: "333333333333333333",
+    guildId: "111111111111111111",
+    channelId: "222222222222222222",
+    inputSize: 0,
+    outputSize: 0,
+  });
+  assert.ok(
+    milliseconds >= 90_000 && milliseconds < 120_000,
+    `${milliseconds}`,
+  );
+  // Said again, it is still one session.
+  await handle(request("/counted", "PATCH", { status: "stopped" }));
+  await handle(request("/counted", "PATCH", { status: "failed" }));
+  assert.equal(jobs.length, 1);
+
+  // A session from before the starter was kept has nobody to count it for.
+  await handle(request("", "POST", fixture("older")));
+  await handle(request("/older", "PATCH", { status: "failed" }));
+  assert.equal(jobs.length, 1);
+  // Only a Discord ID is taken as the starter.
+  const refused = await handle(
+    request("", "POST", { ...fixture("named"), started_by: "someone" }),
+  );
+  assert.equal(refused.status, 400);
 });

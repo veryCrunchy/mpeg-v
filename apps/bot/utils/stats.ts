@@ -66,6 +66,9 @@ export function statsLines(summary: MetricSummary): string[] {
     summary.roomMs > 0
       ? `Time in shared rooms: ${formatDuration(summary.roomMs)}`
       : "",
+    summary.translateMs > 0
+      ? `Voice translation: ${formatDuration(summary.translateMs)}`
+      : "",
     `Tools: ${list(summary.tools, toolLabel)}`,
     `Started by: ${list(summary.sources, sourceLabel)}`,
     `Formats: ${list(summary.formats)}`,

@@ -151,13 +151,16 @@ export async function loadSummary(
   }
   const first = field(row, "min", "date_created");
   // A visit to a shared room is a record whose time is the length of the visit.
-  const roomMs = number(
-    field(
-      tools.find((item) => item.tool === "together"),
-      "sum",
-      "conversion_time",
-    ),
-  );
+  const timeOf = (tool: string) =>
+    number(
+      field(
+        tools.find((item) => item.tool === tool),
+        "sum",
+        "conversion_time",
+      ),
+    );
+  // A voice translation session is kept the same way.
+  const roomMs = timeOf("together"), translateMs = timeOf("translate");
   return {
     total: number(field(row, "count", "id")),
     inputBytes: number(field(row, "sum", "input_size")),
@@ -165,9 +168,10 @@ export async function loadSummary(
     mediaMs: number(field(row, "sum", "file_duration")) * 1000,
     processingMs: Math.max(
       0,
-      number(field(row, "sum", "conversion_time")) - roomMs,
+      number(field(row, "sum", "conversion_time")) - roomMs - translateMs,
     ),
     roomMs,
+    translateMs,
     first: typeof first === "string" ? first : null,
     last: typeof last === "string" ? last : null,
     tools: counts(tools, "tool"),

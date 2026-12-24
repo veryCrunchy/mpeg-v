@@ -9,6 +9,7 @@ const recorded = (): MetricSummary => ({
   mediaMs: 5000,
   processingMs: 700,
   roomMs: 0,
+  translateMs: 0,
   first: "2025-01-01T00:00:00.000Z",
   last: "2025-01-03T03:00:00.000Z",
   tools: [{ key: "audio-to-video", count: 100 }],

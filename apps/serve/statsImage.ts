@@ -226,6 +226,14 @@ function tiles(input: StatsImage): string {
     ...(summary.roomMs > 0
       ? [["Shared rooms", formatDuration(summary.roomMs)] as [string, string]]
       : []),
+    ...(summary.translateMs > 0
+      ? [
+        ["Voice translation", formatDuration(summary.translateMs)] as [
+          string,
+          string,
+        ],
+      ]
+      : []),
   ];
   const gap = 12, narrow = items.length > 3;
   const size = (right - left - gap * (items.length - 1)) / items.length;
@@ -355,6 +363,10 @@ export function statsAlt(input: StatsImage): string {
   } of audio and video, ${formatBytes(summary.inputBytes)} in${
     summary.roomMs > 0
       ? `, ${formatDuration(summary.roomMs)} in shared rooms`
+      : ""
+  }${
+    summary.translateMs > 0
+      ? `, ${formatDuration(summary.translateMs)} of voice translation`
       : ""
   }.`;
   if (!summary.total) return `${input.title}: nothing recorded yet.`;

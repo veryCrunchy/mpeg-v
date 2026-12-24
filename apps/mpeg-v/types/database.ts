@@ -38,6 +38,8 @@ export interface TranslationSession {
   status: "starting" | "connected" | "ready" | "degraded" | "stopped" | "failed" | "stale";
   status_message?: string;
   bot_instance_id: string;
+  /** Discord ID of whoever started it, for the usage record when it ends. */
+  started_by?: string;
   date_created?: string | Date;
   date_updated?: string | Date;
 }

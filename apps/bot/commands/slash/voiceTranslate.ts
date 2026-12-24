@@ -109,6 +109,7 @@ export default class VoiceTranslateCommand extends Command {
         post_to_discord: Boolean(ctx.options.post_to_discord),
         status: "starting",
         status_message: "Bot is joining the Discord voice channel.",
+        started_by: ctx.author.id,
       });
       await startVoiceTranslation({
         client: ctx.client,

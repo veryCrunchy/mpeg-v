@@ -156,6 +156,7 @@ const summary: MetricSummary = {
   mediaMs: 41.5 * 3600_000,
   processingMs: 5_000_000,
   roomMs: 0,
+  translateMs: 0,
   first: "2025-04-03T10:00:00Z",
   last: "2026-12-22T10:00:00Z",
   tools: ["audio-to-video", "audio", "image", "video", "pdf", "archive", "checksum", "info"]

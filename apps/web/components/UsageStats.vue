@@ -10,6 +10,7 @@ const exact = computed(() => {
   return full !== compact(props.summary.total) ? full : props.summary.first ? `since ${date(props.summary.first)}` : "in total";
 });
 const visits = computed(() => props.summary.tools.find((item) => item.key === "together")?.count ?? 0);
+const sessions = computed(() => props.summary.tools.find((item) => item.key === "translate")?.count ?? 0);
 const tiles = computed(() => [
   { label: "Jobs", value: compact(props.summary.total), detail: exact.value },
   ...(props.summary.servers !== undefined ? [{ label: "Servers", value: number(props.summary.servers), detail: props.summary.installs ? `installed, ${date(props.summary.installs.on)}` : "with at least one job" }] : []),
@@ -18,6 +19,7 @@ const tiles = computed(() => [
   { label: "Data in", value: formatBytes(props.summary.inputBytes), detail: `${formatBytes(props.summary.outputBytes)} out` },
   // Time in shared rooms is its own figure, never part of the audio and video length.
   ...(props.summary.roomMs > 0 ? [{ label: "Time in shared rooms", value: formatDuration(props.summary.roomMs), detail: `${number(visits.value)} ${visits.value === 1 ? "visit" : "visits"}` }] : []),
+  ...(props.summary.translateMs > 0 ? [{ label: "Voice translation", value: formatDuration(props.summary.translateMs), detail: `${number(sessions.value)} ${sessions.value === 1 ? "session" : "sessions"}` }] : []),
 ]);
 const plain = (key: string) => key;
 const lists = computed(() => [
