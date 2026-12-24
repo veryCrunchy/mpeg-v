@@ -51,7 +51,7 @@ Deno.test("nothing secret or personal survives in a report", () => {
     clean,
     /cdn\.discordapp\.com\/attachments\/123456\/789012\/\[file\]/,
   );
-  assert.match(clean, /\/webhooks\/1078035315568164874\/\[removed\]/);
+  assert.match(clean, /\/webhooks\/123456789012345678\/\[removed\]/);
 
   const kept = cleanReport(report({
     message: dirty,
