@@ -9,6 +9,7 @@ import type {
 } from "seyfert/lib/types/index.js";
 import type { UsingClient } from "seyfert";
 import type { TranslationSession } from "@mpeg-v/types";
+import { reportError } from "utils/errors.ts";
 import prism from "prism-media";
 import {
   listTranslationSessions,
@@ -257,6 +258,10 @@ export async function startVoiceTranslation(options: {
 
   connection.on("error", (error) => {
     options.client.logger.error(error);
+    reportError("voice translation", error, {
+      guildId: options.guildId,
+      context: { during: "connection" },
+    });
   });
 
   (connection as unknown as { on(event: "debug", listener: (message: string) => void): void })
@@ -275,6 +280,10 @@ export async function startVoiceTranslation(options: {
     .catch((error) => {
       const adapter = adapters.get(options.guildId);
       options.client.logger.error(error);
+      reportError("voice translation", error, {
+        guildId: options.guildId,
+        context: { during: "joining the voice channel" },
+      });
       options.client.logger.warn(
         `[voice-translate] voice connection did not become ready guild=${options.guildId} gotServer=${adapter?.gotServerUpdate ?? false} gotOwnState=${adapter?.gotOwnStateUpdate ?? false}. If gotServer/gotOwnState are true, check outbound UDP/network access from the bot host.`,
       );
@@ -352,6 +361,10 @@ async function recoverDisconnectedVoiceConnection(
       `[voice-translate] voice reconnect failed guild=${session.guildId}; keeping persisted session resumable`,
     );
     client.logger.error(error);
+    reportError("voice translation", error, {
+      guildId: session.guildId,
+      context: { during: "reconnecting" },
+    });
     await updateTranslationSession(sessionId, {
       status: "degraded",
       status_message: "Discord voice disconnected and did not reconnect automatically. The session remains resumable.",
@@ -404,6 +417,10 @@ export async function resumeVoiceTranslationSessions(client: UsingClient) {
       });
     } catch (error) {
       client.logger.error(error);
+      reportError("voice translation", error, {
+        guildId: session.guild_id,
+        context: { during: "resuming after a restart" },
+      });
       await updateTranslationSession(session.id, {
         status: "failed",
         status_message: `Could not resume after bot restart: ${error instanceof Error ? error.message : String(error)}`,
@@ -639,6 +656,10 @@ function subscribeSpeakerAudio(
   });
   decoder.on("error", (error) => {
     client.logger.error(error);
+    reportError("voice translation", error, {
+      guildId: session.guildId,
+      context: { during: "decoding speech" },
+    });
     speaker.audioActive = false;
     speaker.decoder = undefined;
   });
@@ -649,6 +670,10 @@ function subscribeSpeakerAudio(
   });
   opus.on("error", (error) => {
     client.logger.error(error);
+    reportError("voice translation", error, {
+      guildId: session.guildId,
+      context: { during: "receiving speech" },
+    });
     speaker.audioActive = false;
   });
 
@@ -777,6 +802,10 @@ function queueDiscordTranscript(
     .then(() => publishDiscordTranscript(client, session, speaker, payload))
     .catch((error) => {
       client.logger.error(error);
+      reportError("voice translation", error, {
+        guildId: session.guildId,
+        context: { during: "posting captions" },
+      });
     });
 }
 
@@ -884,6 +913,10 @@ async function editLiveDiscordMessage(
   } catch (error) {
     clearActiveLiveMessage(speaker);
     client.logger.error(error);
+    reportError("voice translation", error, {
+      guildId: session.guildId,
+      context: { during: "updating a caption" },
+    });
   }
 }
 
@@ -1209,6 +1242,8 @@ function safeJson<T>(value: unknown): T | undefined {
 function safeStringifyVoiceState(value: unknown) {
   try {
     return JSON.stringify(value, (_key, nested) => {
+      // The voice session's token and encryption key have no place in a log.
+      if (_key === "token" || _key === "secretKey") return "[removed]";
       if (typeof nested === "function") return undefined;
       if (nested instanceof Map) return Object.fromEntries(nested.entries());
       if (nested instanceof Set) return [...nested.values()];

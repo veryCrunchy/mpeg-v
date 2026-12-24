@@ -8,6 +8,7 @@ import {
   Options,
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types/index.js";
+import { reportError } from "utils/errors.ts";
 import {
   isVoiceTranslationRunning,
   startVoiceTranslation,
@@ -132,6 +133,11 @@ export default class VoiceTranslateCommand extends Command {
       await stopVoiceTranslation(ctx.guildId);
       const detail = error instanceof Error ? error.message : String(error);
       ctx.client.logger.error(error);
+      reportError("/voice-translate", error, {
+        userId: ctx.author.id,
+        guildId: ctx.guildId,
+        channelId: ctx.channelId,
+      });
       return ctx.editOrReply({
         content: `Could not start voice translation: ${detail}`,
       });

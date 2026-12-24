@@ -7,6 +7,7 @@ import {
 } from "seyfert/lib/types/index.js";
 import { cid } from "utils/customId.ts";
 import { flag } from "utils/flags.ts";
+import { reportError } from "utils/errors.ts";
 import {
   button,
   container,
@@ -152,6 +153,7 @@ export async function launchActivity(
     // application. The interaction is still unanswered, so answer it with the
     // toolbox instead of letting it time out.
     console.error("Activity launch failed:", error);
+    reportError("Activity launch", error);
     await ctx.client.interactions.reply(
       ctx.interaction.id,
       ctx.interaction.token,

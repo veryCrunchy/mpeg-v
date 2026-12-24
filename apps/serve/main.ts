@@ -6,6 +6,13 @@ import { handleFileTools } from "./fileTools.ts";
 import { handlePreferences } from "./preferences.ts";
 import { handleBlocks, handleChannelSettings } from "./channelSettings.ts";
 import { handleMetrics, recordingState } from "./metrics.ts";
+import {
+  areaOf,
+  errorLog,
+  handleErrors,
+  reportError,
+  requestArea,
+} from "./errorLog.ts";
 import { handlePendingOpen } from "./pendingOpen.ts";
 import { handleRooms } from "./rooms.ts";
 import { handleRender } from "./render.ts";
@@ -13,8 +20,14 @@ import { handleRecognise } from "./recognise.ts";
 import { handleShares, startShares } from "./shares.ts";
 import { storeConfig } from "./settings.ts";
 
-export async function handleRequest(req: Request): Promise<Response> {
+/** Answers a request, with its name at hand for the error log should it fail. */
+export function handleRequest(req: Request): Promise<Response> {
+  return requestArea.run(areaOf(req), () => route(req));
+}
+
+async function route(req: Request): Promise<Response> {
   const url = new URL(req.url);
+  if (url.pathname === "/errors") return handleErrors(req);
   if (
     url.pathname === "/preferences" || url.pathname.startsWith("/preferences/")
   ) return handlePreferences(req);
@@ -83,6 +96,17 @@ if (import.meta.main) {
   }
   const usage = recordingState();
   (usage.on ? console.log : console.warn)(usage.note);
+  // An error that keeps happening is written as one row when its ten minutes end.
+  setInterval(() => void errorLog.flush().catch(() => {}), 60_000);
+  // Something nobody caught ends the worker, as it did before. It is kept first.
+  globalThis.addEventListener("unhandledrejection", (event) => {
+    event.preventDefault();
+    console.error("Unhandled rejection:", event.reason);
+    void Promise.race([
+      reportError("unhandled rejection", event.reason),
+      new Promise((done) => setTimeout(done, 3000)),
+    ]).finally(() => Deno.exit(1));
+  });
   // Shared files that ran out of time while the worker was down go first.
   await startShares();
   Deno.serve({

@@ -1,4 +1,5 @@
 import { type CmsCollection, cmsCollections } from "../cmsStore.ts";
+import { errorLogCollection } from "../errorLogCollection.ts";
 import {
   metricSources,
   metricTools,
@@ -7,8 +8,8 @@ import {
 } from "../../web/utils/core/metrics.ts";
 
 /**
- * Creates the CMS collections the settings store needs, and brings the usage
- * records collection up to date. Run it once before the worker first starts
+ * Creates the CMS collections the settings store and the error log need, and
+ * brings the usage records collection up to date. Run it once before the worker first starts
  * with SETTINGS_STORE=cms, and again after an update that adds a column, a
  * tool or a way of starting a job:
  *
@@ -92,6 +93,7 @@ const interfaces = {
   text: "input-multiline",
   boolean: "boolean",
   timestamp: "datetime",
+  integer: "input",
 } as const;
 function field(column: Column, primary: boolean) {
   return {
@@ -164,7 +166,12 @@ export async function setupCollections(
       item,
     ) => item.collection),
   );
-  for (const collection of Object.values(cmsCollections) as CmsCollection[]) {
+  for (
+    const collection of [
+      ...Object.values(cmsCollections),
+      errorLogCollection,
+    ] as CmsCollection[]
+  ) {
     const [key, ...rest] = collection.columns;
     if (!existing.has(collection.name)) {
       if (!options.dryRun) {

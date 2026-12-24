@@ -35,8 +35,16 @@ export async function readJson(req: Request) {
   }
 }
 
+/** Told about every failed request. The error log listens here. */
+export const failures: { seen?: (error: unknown, status: number) => void } = {};
+
 export function errorResponse(error: unknown) {
   const status = error instanceof HttpError ? error.status : 500;
+  try {
+    failures.seen?.(error, status);
+  } catch {
+    // Keeping a record never changes the answer.
+  }
   return Response.json({
     error: error instanceof HttpError
       ? error.message

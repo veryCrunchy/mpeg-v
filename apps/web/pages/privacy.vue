@@ -6,7 +6,7 @@ useHead({ title: "MPEG-V | Privacy policy" });
     <SiteHeader />
     <main id="main" class="shell prose-page">
       <h1>Privacy policy</h1>
-      <p>Last updated: 22 December 2026</p>
+      <p>Last updated: 24 December 2026</p>
       <p>
         MPEG-V is a file toolbox with three parts: this website (mpeg-v.com), a
         Discord Activity and a Discord bot. The website and the Activity work
@@ -330,8 +330,8 @@ useHead({ title: "MPEG-V | Privacy policy" });
         an automatic conversion, a slash command, a message menu action or a
         button, a song lookup, a file shared with <code>/share</code> or
         asked for with <code>/request</code>, a file sent to chat or shared from the
-        Activity, attachments collected with "Open in MPEG-V", and each visit
-        to a shared room. Each run of a tool on your own device makes a
+        Activity, attachments collected with "Open in MPEG-V", each visit
+        to a shared room, and each voice translation session you start. Each run of a tool on your own device makes a
         record too, unless you have turned that off. A record contains:
       </p>
       <ul>
@@ -342,7 +342,7 @@ useHead({ title: "MPEG-V | Privacy policy" });
         <li>
           <p>
             the media length and the processing time, or for a shared room
-            how long you were in it
+            or a voice translation session how long it lasted
           </p>
         </li>
         <li><p>your Discord user ID</p></li>
@@ -366,6 +366,16 @@ useHead({ title: "MPEG-V | Privacy policy" });
         recording what the bot and our servers do cannot be switched off for
         an account or a server. Counting the tools on your own device can:
         see "Your choices".
+      </p>
+
+      <h2>Error records</h2>
+      <p>
+        When something fails, we keep a record of it so that we can find and
+        fix the cause. A record contains the date and time, the command or
+        page it happened in and the error itself. Where it happened while
+        handling your request, it also contains your Discord user ID and the
+        server and channel IDs. Error records do not contain file names, file
+        contents or message text.
       </p>
 
       <h2>Who can see statistics</h2>

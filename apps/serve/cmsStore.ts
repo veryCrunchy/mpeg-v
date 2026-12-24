@@ -45,7 +45,12 @@ import {
  * - every query is an equality filter, at most one sort and a limit, which is
  *   SELECT/UPDATE/DELETE ... WHERE a = $1 AND b = $2.
  */
-export type ColumnType = "string" | "text" | "boolean" | "timestamp";
+export type ColumnType =
+  | "string"
+  | "text"
+  | "boolean"
+  | "timestamp"
+  | "integer";
 export interface CmsCollection {
   name: string;
   note: string;

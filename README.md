@@ -345,6 +345,40 @@ These choices are kept in the settings store, and the worker reads statistics
 from the CMS with short-lived caching. Deleting existing rows is a manual CMS
 task.
 
+## Error log
+
+What goes wrong is written to the CMS collection `error_logs`, so that it can
+be seen how often, when and why. The worker writes it; the bot and the
+website's server hand their reports to the worker (`POST /errors`, with
+`API_TOKEN`). Like usage, it is kept only by a production worker.
+
+| Field | What it holds |
+| --- | --- |
+| `created_at` | When it happened |
+| `app` | `bot`, `worker` or `web` |
+| `area` | Where: `/share`, `control restyle`, `voice translation`, `POST /generate` |
+| `name`, `message`, `detail` | The kind of error, what it said and its trace |
+| `code` | A status or error code, where there is one |
+| `context` | A few facts that help explain it, as JSON |
+| `user_id`, `guild_id`, `channel_id` | Whose request it was and where, when known |
+| `host` | Which process |
+| `mark` | The same for the same error, whatever numbers its message names: group by it to count |
+| `count` | How many times this row stands for |
+
+What is reported: failed commands, buttons, menus and forms; voice translation
+failures; requests the worker or the website's server could not answer (5xx),
+files the worker could not process (422) and work it turned away because it
+was full (429); and anything nobody caught. An account that is blocked being
+turned away is not an error.
+
+An error that keeps happening is one row for every ten minutes it goes on,
+with its `count`, and at most 60 rows are written in ten minutes. File names,
+tokens and the signed part of links are removed before a report is stored,
+and message text is never part of one.
+
+`deno task settings:setup` creates the collection. The CMS token needs
+permission to create items in it.
+
 ## Sharing large files
 
 `/share` and `/request` hand over files that Discord will not take as an

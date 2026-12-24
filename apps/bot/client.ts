@@ -20,6 +20,7 @@ import {
   reasonOf,
   syncCommands,
 } from "utils/commandSync.ts";
+import { reportError } from "utils/errors.ts";
 
 const client = new WorkerClient({
   handlePayload(_shardId, packet) {
@@ -88,7 +89,16 @@ try {
   // The commands Discord already has keep working. A refused update must not
   // take the bot down with it.
   console.error("Commands were not updated:", reasonOf(error));
+  reportError("command update", error);
 }
+// What nobody caught is kept for the error log. What happens to the worker
+// after it is left as it was.
+globalThis.addEventListener("unhandledrejection", (event) => {
+  reportError("unhandled rejection", event.reason);
+});
+globalThis.addEventListener("error", (event) => {
+  reportError("uncaught error", event.error ?? event.message);
+});
 
 // Tries in a row that put no new command on Discord, while its daily limit holds.
 let stalled = 0;

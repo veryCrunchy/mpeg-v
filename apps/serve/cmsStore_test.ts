@@ -396,7 +396,7 @@ Deno.test("the setup script creates what is missing, says what it did and change
   assert.equal(writes(), 0);
   assert.match(
     rehearsal.lines.at(-1)!,
-    /^Dry run, nothing was changed\. Would create 4 collection/,
+    /^Dry run, nothing was changed\. Would create 5 collection/,
   );
 
   const first = await run();
@@ -406,6 +406,8 @@ Deno.test("the setup script creates what is missing, says what it did and change
       "settings_channels",
       "settings_blocks",
       "settings_stats",
+      // The error log is created with the rest.
+      "error_logs",
     ],
     createdFields: [],
     usageChanges: [],
@@ -417,9 +419,9 @@ Deno.test("the setup script creates what is missing, says what it did and change
   );
   assert.equal(
     first.lines.at(-1),
-    "Created 4 collection(s) and 0 field(s) in existing collections. 0 problem(s).",
+    "Created 5 collection(s) and 0 field(s) in existing collections. 0 problem(s).",
   );
-  assert.equal(writes(), 4);
+  assert.equal(writes(), 5);
   // The key is ours to write, and the columns are plain: nothing generated or related.
   const created = cms.requests.find((request) => request.method === "POST")!
     .body as { schema: unknown; fields: Record<string, unknown>[] };
@@ -448,7 +450,7 @@ Deno.test("the setup script creates what is missing, says what it did and change
     usageChanges: [],
     problems: [],
   });
-  assert.equal(writes(), 4);
+  assert.equal(writes(), 5);
   assert.equal(
     second.lines[0],
     "collection settings_preferences already exists, nothing added",
@@ -479,7 +481,7 @@ Deno.test("the setup script creates what is missing, says what it did and change
     "settings_stats.is_public",
     "settings_stats.record_device",
   ]);
-  assert.equal(patched.createdCollections.length, 3);
+  assert.equal(patched.createdCollections.length, 4);
   assert.deepEqual(patched.problems, [
     "settings_stats.scope exists as integer, expected string. It was left as it is.",
   ]);

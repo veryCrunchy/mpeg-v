@@ -2,6 +2,7 @@ import { MessageFlags } from "seyfert/lib/types/index.js";
 import { BlockedError } from "utils/generateVideo.ts";
 import { siteUrl } from "utils/activity.ts";
 import { link, notice, type Reply, send } from "utils/ui.ts";
+import { reportInteractionError } from "utils/errors.ts";
 
 const SUPPORT = "https://discord.gg/UeZ3KEbUUm";
 
@@ -26,10 +27,19 @@ export function errorReply(error: unknown, removedAt?: number): Reply {
 
 interface ErrorContext {
   interaction?: { replied?: boolean };
+  // What the error log names the failure by, where the context has it.
+  fullCommandName?: string;
+  customId?: string;
+  isMenu?: () => boolean;
+  author?: { id?: string };
+  guildId?: string;
+  channelId?: string;
   editOrReply(body: Reply, fetchReply?: boolean): unknown;
   deleteResponse?(): Promise<unknown>;
 }
 export const handleError = async (ctx: ErrorContext, error: unknown) => {
+  // A blocked account being turned away is the bot working, not failing.
+  if (!(error instanceof BlockedError)) reportInteractionError(ctx, error);
   const removedAt = Math.round(Date.now() / 1000 + 15);
   const publicReply = async () => {
     const message = await ctx.editOrReply(
