@@ -83,8 +83,12 @@ export function createTranslationSessionsHandler(
 }
 
 const path = Deno.env.get("TRANSLATION_SESSIONS_FILE")?.trim();
+/** The worker's one list of sessions. The admin overview reads it too. */
+export const translationSessions = new TranslationSessionStore(
+  path ? sessionFile(path) : undefined,
+);
 export const handleTranslationSessions = createTranslationSessionsHandler(
-  new TranslationSessionStore(path ? sessionFile(path) : undefined),
+  translationSessions,
 );
 
 function withComputedStatus(session: TranslationSession): TranslationSession {

@@ -13,6 +13,7 @@ import {
   reportError,
   requestArea,
 } from "./errorLog.ts";
+import { handleAdmin } from "./adminViews.ts";
 import { handlePendingOpen } from "./pendingOpen.ts";
 import { handleRooms } from "./rooms.ts";
 import { handleRender } from "./render.ts";
@@ -28,6 +29,7 @@ export function handleRequest(req: Request): Promise<Response> {
 async function route(req: Request): Promise<Response> {
   const url = new URL(req.url);
   if (url.pathname === "/errors") return handleErrors(req);
+  if (url.pathname.startsWith("/admin/")) return handleAdmin(req);
   if (
     url.pathname === "/preferences" || url.pathname.startsWith("/preferences/")
   ) return handlePreferences(req);

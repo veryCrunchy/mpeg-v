@@ -7,7 +7,7 @@ export default defineNuxtConfig({
       headers: { "Cache-Control": "public, max-age=31536000, immutable" },
     },
   },
-  css: ["~/assets/css/main.css", "~/assets/css/together.css", "~/assets/css/trim.css", "~/assets/css/account.css", "~/assets/css/progress.css", "~/assets/css/text.css", "~/assets/css/song.css", "~/assets/css/share.css"],
+  css: ["~/assets/css/main.css", "~/assets/css/together.css", "~/assets/css/trim.css", "~/assets/css/account.css", "~/assets/css/progress.css", "~/assets/css/text.css", "~/assets/css/song.css", "~/assets/css/share.css", "~/assets/css/admin.css"],
   // Shared rooms are relayed over a WebSocket by this server.
   nitro: { experimental: { websocket: true } },
   runtimeConfig: {
@@ -18,6 +18,8 @@ export default defineNuxtConfig({
     conversionToken: "",
     preferencesUrl: "",
     preferencesToken: "",
+    // Discord account IDs that may open the admin workspace, separated by commas.
+    adminIds: "",
     public: { discordClientId: "", discordInstallUrl: "", siteUrl: "https://mpeg-v.com" },
   },
   app: {

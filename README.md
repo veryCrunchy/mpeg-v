@@ -41,7 +41,7 @@ remain available for service clients; the browser workspace does not call them.
 | `apps/web` | Nuxt landing page, browser image tools, Discord Activity and authenticated gateway |
 | `apps/serve` | Bounded file processing and translation session tracking |
 | `apps/bot` | Discord slash commands, message and user menus, settings panels and automatic audio conversion |
-| `apps/hooks` | Ed25519 request verification and signed ping responses |
+| `apps/hooks` | Ed25519 request verification, signed ping responses and Discord's install events |
 | `apps/mpeg-v` | Shared types and service helpers |
 
 ## Browser tools
@@ -448,6 +448,52 @@ deno task admin blocks
 
 The worker also exposes `GET /blocks`, `PUT /blocks/{user|guild}/{id}` with an
 optional `{"reason"}` and `DELETE` on the same path, all behind the API token.
+
+## Admin workspace
+
+`/admin` on the website is where the operator watches and runs the service. It
+exists only for the Discord accounts named in `NUXT_ADMIN_IDS` (IDs separated
+by commas). To everyone else, signed in or not, the page and its API answer
+"not found", and with the setting empty there is no admin at all. The page is
+not linked anywhere and asks search engines not to list it.
+
+| Section | What it shows | What can be done |
+| --- | --- | --- |
+| Overview | Servers and account installs as Discord counts them, today's jobs, errors, whether usage is being recorded, the CMS, file storage, running voice translation sessions, and what needs a look | |
+| Usage | Recorded jobs per day for 7, 30 or 90 days, with tools, sources and formats. Only real records, never the modelled months | |
+| Growth | Servers added and removed and accounts that installed the app or withdrew its access, per day, week or month back to the first record, with the latest events | |
+| Misuse | The busiest accounts and servers of the last 24 hours and 7 days, marked when they stand out, the block list, and everything known about one account or server by its ID: totals, latest jobs, installs and errors | Block and unblock, make the bot leave a server |
+| Files | What file sharing stores, open requests and reports | Remove a file or a request |
+| Errors | The error log grouped by kind, the latest rows and the detail of one | |
+
+An account or server stands out from 200 jobs or 5 GB in a day, 1,000 jobs or
+20 GB in a week, or a tenth of all jobs once there are enough to judge by. For
+servers the marks are three times as high. They are in
+`apps/web/utils/core/admin.ts`.
+
+The website's server checks the admin with Discord on every request and then
+asks the worker, which serves the views under `/admin/` behind the API token:
+`status`, `usage`, `installs`, `errors`, `errors/{id}`, `subject/{user|guild}/{id}`
+and `shares`. Only requests on a fixed list are passed on. Each change an admin
+makes is written to the website's log with the admin's ID. Names and pictures
+for IDs, the install counts and making the bot leave use `NUXT_DISCORD_BOT_TOKEN`;
+without it the page shows bare IDs. The worker's CMS token must be allowed to
+read `conversion_logs`, `science_installs` and `error_logs`.
+
+### Installs and removals
+
+The bot records every server it joins and leaves in `science_installs`. It
+cannot see an account installing the app, so those come from Discord's webhook
+events, which `apps/hooks` receives: `APPLICATION_AUTHORIZED` for an account
+install and `APPLICATION_DEAUTHORIZED` when an account withdraws the app's
+access. Discord does not say whether such an account had installed the app, so
+a withdrawal is recorded as just that. Server installs in those events are
+left to the bot, so that nothing is counted twice.
+
+To turn it on, give the hooks service `PUBLIC_KEY`, `API` and `CMS_TOKEN`, then
+in the Developer Portal open Webhooks, set the service's address as the
+endpoint, enable events and select Application Authorized and Application
+Deauthorized.
 
 ## Saved preferences
 

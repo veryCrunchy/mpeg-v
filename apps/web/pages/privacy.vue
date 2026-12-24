@@ -437,7 +437,9 @@ useHead({ title: "MPEG-V | Privacy policy" });
       <h2>Install records</h2>
       <p>
         When the bot is added to or removed from a server, we record the server
-        ID, the server owner's user ID and the date.
+        ID, the server owner's user ID and the date. When the app is installed
+        on an account, or an account withdraws the app's access, we record the
+        account's user ID and the date.
       </p>
 
       <h2>Saved settings</h2>
